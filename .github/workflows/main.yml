@@ -1,0 +1,28 @@
+name: Daily Cloud Bot
+
+on:
+  # 毎日朝9時（日本時間）に自動実行する設定（世界標準時で0時＝日本時間9時）
+  schedule:
+    - cron: '0 0 * * *'
+  # テスト用に手動ボタンでも今すぐ動かせるようにする設定！
+  workflow_dispatch:
+
+jobs:
+  run-bot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: コードを取り出す
+        uses: actions/checkout@v4
+
+      - name: Pythonを準備する
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: 必要な道具を入れる
+        run: pip install requests
+
+      - name: クラウドロボットを実行する
+        env:
+          SLACK_URL: ${{ secrets.SLACK_URL }}
+        run: python cloud_bot.py
