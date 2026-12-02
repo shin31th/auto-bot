@@ -143,7 +143,8 @@ def send_slack(jobs):
   now_str = datetime.datetime.now(jst).strftime("%Y/%m/%d %H:%M")
 
   if not jobs:
-    print(f"[{now_str}] 新着のお宝案件はありませんでした")
+    payload = {"text": f"🔍 *【3サイト定期パトロール完了】* ({now_str})\n・現在、条件に合う新着お宝案件は0件でした。次回また自動巡回します！"}
+    requests.post(SLACK_WEBHOOK_URL, json=payload, timeout=10)
     return
 
   lines = [f"🎯 *【新着お宝案件アラート】{len(jobs)}件見つかりました！* ({now_str})\n"]
