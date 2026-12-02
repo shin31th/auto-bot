@@ -1,28 +1,36 @@
-name: Daily Cloud Bot
+name: 3-Site Job Patrol Bot
 
 on:
-  # 毎日朝9時（日本時間）に自動実行する設定（世界標準時で0時＝日本時間9時）
   schedule:
-    - cron: '0 0 * * *'
-  # テスト用に手動ボタンでも今すぐ動かせるようにする設定！
+    - cron: '0 0,3,6,9,12 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  run-bot:
+  patrol:
     runs-on: ubuntu-latest
     steps:
-      - name: コードを取り出す
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Pythonを準備する
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: 必要な道具を入れる
+      - name: Install dependencies
         run: pip install requests
 
-      - name: クラウドロボットを実行する
+      - name: Run job patrol script
         env:
           SLACK_URL: ${{ secrets.SLACK_URL }}
         run: python cloud_bot.py
+
+      - name: Save notified history
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add notified_jobs.json || true
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update notified jobs" && git push)
