@@ -20,7 +20,7 @@ NG_WORDS = [
     "アクションベース", "空箱", "箱のみ", "説明書のみ", "ジャンク",
 ]
 
-NOTIFIED_FILE = "notified_gunpla_v2.json"
+NOTIFIED_FILE = "notified_gunpla_v3.json"
 
 
 def load_notified() -> set:
