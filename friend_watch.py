@@ -1,12 +1,12 @@
 import json
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime
 
 YAHOO_CLIENT_ID = "dmVyPTIwMjUwNyZpZD1jWER6QjA4V1U2Jmhhc2g9TWpZMlltRTRNelV4TTJJek1HRm1OQQ"
-FRIEND_GAS_URL = "https://google.com"
+# ★ステップ1で新しく発行したウェブアプリのURLを "" の内側に貼ってください
+FRIEND_GAS_URL = "ここに新しいウェブアプリのURLを貼る"
 FRIEND_SLACK_URL = "ここにSlackWebhookURLを貼る"
 
 WATCH_KEYWORDS = [
@@ -21,7 +21,7 @@ NG_WORDS = [
     "アクションベース", "空箱", "箱のみ", "説明書のみ", "ジャンク",
 ]
 
-NOTIFIED_FILE = "notified_gunpla_v5.json"
+NOTIFIED_FILE = "notified_gunpla_v6.json"
 
 
 def load_notified() -> set:
@@ -82,36 +82,21 @@ def search_yahoo(keyword: str, count: int = 15) -> list[dict]:
     return items
 
 
-class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 def send_to_spreadsheet(items: list[dict]):
-    """標準ライブラリのみでGASのPOSTリダイレクト(302)を正しく処理して書き込む"""
+    """10件ずつ分割して確実にGASへ書き込む（405エラー完全回避）"""
     if not FRIEND_GAS_URL.startswith("https://"):
         return
-    payload = json.dumps(items, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        FRIEND_GAS_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    opener = urllib.request.build_opener(NoRedirectHandler)
-    try:
-        with opener.open(req, timeout=25) as res:
-            print("スプレッドシート転記完了:", res.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        if e.code in (301, 302, 303, 307, 308):
-            redirect_url = e.headers.get("Location")
-            if redirect_url:
-                with urllib.request.urlopen(redirect_url, timeout=25) as res2:
-                    print("スプレッドシート転記完了(リダイレクト後):", res2.read().decode("utf-8"))
-        else:
-            print(f"スプレッドシート送信エラー ({e.code}): {e.reason}")
-    except Exception as e:
-        print(f"スプレッドシート送信エラー: {e}")
+    chunk_size = 10
+    for i in range(0, len(items), chunk_size):
+        chunk = items[i:i + chunk_size]
+        encoded = urllib.parse.quote(json.dumps(chunk, ensure_ascii=False))
+        get_url = f"{FRIEND_GAS_URL}?data={encoded}"
+        try:
+            with urllib.request.urlopen(get_url, timeout=25) as res:
+                print(f"スプレッドシート転記完了 ({i+1}〜{i+len(chunk)}件目):", res.read().decode("utf-8"))
+        except Exception as e:
+            print(f"スプレッドシート送信エラー ({i+1}件目〜): {e}")
+        time.sleep(1.0)
 
 
 def send_to_slack(items: list[dict]):
