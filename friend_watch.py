@@ -11,7 +11,7 @@ from playwright.sync_api import sync_playwright
 YAHOO_CLIENT_ID = "dmVyPTIwMjUwNyZpZD1jWER6QjA4V1U2Jmhhc2g9TWpZMlltRTRNelV4TTJJek1HRm1OQQ"
 
 # 1. スプレッドシートのGASウェブアプリURL（"" の内側に貼る）
-FRIEND_GAS_URL = "ここにGASウェブアプリURLを貼る"
+FRIEND_GAS_URL = "https://google.com"
 
 # 2. Slack Webhook URL（使わない場合は "" のまま）
 FRIEND_SLACK_URL = "ここにSlackWebhookURLを貼る"
