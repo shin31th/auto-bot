@@ -1,0 +1,37 @@
+name: Super Flyer Daily Watch
+
+on:
+  schedule:
+    - cron: '0 23 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run super_flyer_watch.py
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python super_flyer_watch.py
+
+      - name: Save notified_flyers.json
+        run: |
+          if [ -f notified_flyers.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@https://github.com"
+            git add notified_flyers.json
+            git diff --cached --quiet || git commit -m "Update notified flyers"
+            git pull --rebase
+            git push
+          fi
