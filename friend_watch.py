@@ -6,7 +6,7 @@ from datetime import datetime
 
 YAHOO_CLIENT_ID = "dmVyPTIwMjUwNyZpZD1jWER6QjA4V1U2Jmhhc2g9TWpZMlltRTRNelV4TTJJek1HRm1OQQ"
 # ★ステップ1で新しく発行したウェブアプリのURLを "" の内側に貼ってください
-FRIEND_GAS_URL = "ここに新しいウェブアプリのURLを貼る"
+FRIEND_GAS_URL = "https://script.google.com/macros/s/AKfycbwCWx32JvPNgnfnUkOafaZxkakDYfp9kTcRzZHwypNQnyYPHg3OyM7WFwSUiKZLNhA0/exec"
 FRIEND_SLACK_URL = "ここにSlackWebhookURLを貼る"
 
 WATCH_KEYWORDS = [
