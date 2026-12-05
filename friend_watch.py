@@ -1,7 +1,7 @@
 import json
 import time
 import urllib.parse
-import urllib.request
+import requests
 from datetime import datetime
 
 YAHOO_CLIENT_ID = "dmVyPTIwMjUwNyZpZD1jWER6QjA4V1U2Jmhhc2g9TWpZMlltRTRNelV4TTJJek1HRm1OQQ"
@@ -20,7 +20,7 @@ NG_WORDS = [
     "アクションベース", "空箱", "箱のみ", "説明書のみ", "ジャンク",
 ]
 
-NOTIFIED_FILE = "notified_gunpla_v3.json"
+NOTIFIED_FILE = "notified_gunpla_v4.json"
 
 
 def load_notified() -> set:
@@ -58,11 +58,11 @@ def search_yahoo(keyword: str, count: int = 15) -> list[dict]:
         "sort": "-release_date",
         "results": count,
     }
-    url = f"{endpoint}?{urllib.parse.urlencode(params)}"
     items = []
     try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=15) as res:
-            data = json.loads(res.read().decode("utf-8"))
+        res = requests.get(endpoint, params=params, timeout=15)
+        res.raise_for_status()
+        data = res.json()
         for hit in data.get("hits", []):
             name = hit.get("name", "")
             if any(ng in name for ng in NG_WORDS):
@@ -84,16 +84,9 @@ def search_yahoo(keyword: str, count: int = 15) -> list[dict]:
 def send_to_spreadsheet(items: list[dict]):
     if not FRIEND_GAS_URL.startswith("https://"):
         return
-    payload = json.dumps(items, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(
-        FRIEND_GAS_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=20) as res:
-            print("スプレッドシート比較表へ転記完了:", res.read().decode("utf-8"))
+        res = requests.post(FRIEND_GAS_URL, json=items, timeout=25)
+        print("スプレッドシート比較表へ転記完了:", res.text)
     except Exception as e:
         print(f"スプレッドシート送信エラー: {e}")
 
@@ -109,16 +102,9 @@ def send_to_slack(items: list[dict]):
             f"・Yahoo!購入: {it['Yahoo購入URL']}\n"
             f"・Amazon比較: {it['Amazon価格比較リンク']}\n"
         )
-    payload = json.dumps({"text": "\n".join(lines)}).encode("utf-8")
-    req = urllib.request.Request(
-        FRIEND_SLACK_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=15) as res:
-            print("Slack通知完了:", res.status)
+        res = requests.post(FRIEND_SLACK_URL, json={"text": "\n".join(lines)}, timeout=15)
+        print("Slack通知完了:", res.status_code)
     except Exception as e:
         print(f"Slack送信エラー: {e}")
 
