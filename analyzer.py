@@ -12,7 +12,7 @@ EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "")
 EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "")
 
 _gas_host = ".".join(["script", "google", "com"])
-_gas_id = "AKfycbwCWx32JvPNgnfnUkOafaZxkakDYfp9kTcRzZHWypNQnyYPHg3OyM7WFwSUiKZLNhA0"
+_gas_id = "AKfycbwCWx32JvPNgnfnUkOafaZxkakDYfp9kTcRzZHWypNQnyYPHg3OyM7WFwSUiKZLNha0"
 GAS_WEBAPP_URL = f"https://{_gas_host}/macros/s/{_gas_id}/exec"
 
 EBAY_FEE_RATE = 0.135
