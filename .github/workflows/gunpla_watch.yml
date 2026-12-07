@@ -1,9 +1,14 @@
-name: Gunpla New Release Watch
+name: Gunpla Release Watch & Analyzer
 
 on:
   schedule:
     - cron: '*/15 * * * *'
   workflow_dispatch:
+  push:
+    paths:
+      - 'gunpla_watch.py'
+      - 'analyzer.py'
+      - '.github/workflows/gunpla_watch.yml'
 
 permissions:
   contents: write
@@ -20,15 +25,21 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Run gunpla_watch.py
+      - name: Run gunpla_watch.py & analyzer.py
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
-        run: python gunpla_watch.py
+          YAHOO_CLIENT_ID: ${{ secrets.YAHOO_CLIENT_ID }}
+          YAHOO_APP_ID: ${{ secrets.YAHOO_APP_ID }}
+          EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+          EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+        run: |
+          python gunpla_watch.py
+          python analyzer.py
 
       - name: Save notified_gunpla.json
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@://github.com"
+          git config user.email "github-actions[bot]@https://github.com"
           git add notified_gunpla.json
-          git diff --cached --quiet || git commit -m "Update notified gunpla"
+          git diff --staged --quiet || git commit -m "Update notified gunpla"
           git push
