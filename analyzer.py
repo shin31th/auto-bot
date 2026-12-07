@@ -5,7 +5,7 @@ import statistics
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 YAHOO_APP_ID = "dmVyPTIwMjUwNyZpZD1jWER6QJA4V1U2Jmhhc2g9TwpZMl1tRTRNelV4TTJJek1HRm1OQQ"
 EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "")
@@ -19,8 +19,8 @@ EBAY_FEE_RATE = 0.135
 INTL_SHIPPING_JPY = 2200
 
 TARGET_MODELS = [
-    {"grade": "RG", "jp_query": "RG 1/144 サザビー プラモデル", "en_query": "RG 1/144 Sazabi Gundam"},
-    {"grade": "RG", "jp_query": "RG 1/144 νガンダム プラモデル", "en_query": "RG 1/144 Nu Gundam"},
+    {"grade": "RG", "jp_query": "RG 1/144 サザビー", "en_query": "RG 1/144 Sazabi Gundam"},
+    {"grade": "RG", "jp_query": "RG 1/144 νガンダム", "en_query": "RG 1/144 Nu Gundam"},
     {"grade": "MG", "jp_query": "MG 1/100 νガンダム Ver.Ka", "en_query": "MG 1/100 Nu Gundam Ver.Ka"},
     {"grade": "MG", "jp_query": "MG 1/100 サザビー Ver.Ka", "en_query": "MG 1/100 Sazabi Ver.Ka"},
     {"grade": "HG", "jp_query": "HG 1/144 マイティーストライクフリーダム", "en_query": "HG 1/144 Mighty Strike Freedom"},
@@ -29,7 +29,7 @@ TARGET_MODELS = [
     {"grade": "MG", "jp_query": "MG 1/100 フリーダムガンダム Ver.2.0", "en_query": "MG 1/100 Freedom Gundam Ver 2.0"},
 ]
 
-NG_WORDS = ["中古", "ジャンク", "訳あり", "箱なし", "組立済", "塗装済", "デカールのみ", "パーツのみ", "予約"]
+NG_WORDS = ["中古", "ジャンク", "訳あり", "箱なし", "組立済", "塗装済", "デカールのみ", "パーツのみ", "予約", "水転写"]
 
 
 def fetch_usd_jpy_rate() -> float:
@@ -39,7 +39,7 @@ def fetch_usd_jpy_rate() -> float:
             data = json.loads(res.read().decode("utf-8"))
             return round(float(data["rates"]["JPY"]), 2)
     except Exception:
-        return 152.50
+        return 160.90
 
 
 def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
@@ -48,9 +48,9 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
     params = urllib.parse.urlencode({
         "appid": YAHOO_APP_ID,
         "query": keyword,
-        "results": 15,
+        "results": 20,
         "sort": "+price",
-        "in_stock": "true",
+        "in_stock": 1,
     })
     url = f"https://yahooapis.jp?{params}"
     try:
@@ -60,7 +60,7 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
             name = hit.get("name", "")
             price = int(hit.get("price", 0))
             item_url = hit.get("url", "")
-            if price < 1000 or any(ng in name for ng in NG_WORDS):
+            if price < 1200 or any(ng in name for ng in NG_WORDS):
                 continue
             return price, item_url
     except Exception as e:
@@ -165,6 +165,7 @@ def run_analysis():
         en_q = item["en_query"]
 
         jp_price, yahoo_url = fetch_yahoo_lowest_price(jp_q)
+        print(f"取得結果 [{jp_q}]: {jp_price}円")
         if jp_price == 0:
             continue
 
@@ -230,10 +231,11 @@ def run_analysis():
         {"label": "海外セラー", "value": max(0, total_all_sellers - total_jp_sellers)},
     ]
 
+    jst = timezone(timedelta(hours=9))
     payload = {
         "action": "dashboard",
         "meta": {
-            "updated_at": datetime.now().strftime("%Y/%m/%d %H:%M"),
+            "updated_at": datetime.now(jst).strftime("%Y/%m/%d %H:%M:%S"),
             "usd_jpy": usd_jpy,
         },
         "unified_rows": unified_rows,
@@ -255,10 +257,3 @@ def run_analysis():
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=30) as res:
-        body = res.read().decode("utf-8")
-        print("スプレッドシート総合ダッシュボード更新完了:", body)
-
-
-if __name__ == "__main__":
-        run_analysis()
-
