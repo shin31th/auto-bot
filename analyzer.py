@@ -8,7 +8,8 @@ import urllib.request
 from datetime import datetime
 
 # GitHub Secretsに保存済みのYahoo Client IDを自動読み込み（どちらの変数名でも対応）
-YAHOO_APP_ID = os.environ.get("YAHOO_CLIENT_ID") or os.environ.get("YAHOO_APP_ID") or ""
+YAHOO_APP_ID = "dmVyPTIwMjUwNyZpZD1jWER6QJA4V1U2Jmhhc2g9TwpZMl1tRTRNelV4TTJJek1HRm1OQQ"
+
 EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "")
 EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "")
 
