@@ -43,8 +43,25 @@ def fetch_usd_jpy_rate() -> float:
 
 
 def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
-    if not YAHOO_APP_ID:
-        return 0, ""
+    params = urllib.parse.urlencode({
+        "action": "yahoo_search",
+        "q": keyword,
+    })
+    url = f"{GAS_WEBAPP_URL}?{params}"
+    try:
+        with urllib.request.urlopen(url, timeout=20) as res:
+            data = json.loads(res.read().decode("utf-8"))
+        for hit in data.get("hits", []):
+            name = hit.get("name", "")
+            price = int(hit.get("price", 0))
+            item_url = hit.get("url", "")
+            if price < 1200 or any(ng in name for ng in NG_WORDS):
+                continue
+            return price, item_url
+    except Exception as e:
+        print(f"Yahoo中継取得エラー ({keyword}): {e}")
+    return 0, ""
+
     params = urllib.parse.urlencode({
         "appid": YAHOO_APP_ID,
         "query": keyword,
