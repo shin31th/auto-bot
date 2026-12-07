@@ -257,3 +257,9 @@ def run_analysis():
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=30) as res:
+                print("OK:", res.read().decode("utf-8"))
+
+
+if __name__ == "__main__":
+    run_analysis()
+
