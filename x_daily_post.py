@@ -30,15 +30,15 @@ def build_post_data(usd_jpy: float) -> tuple[str, str]:
     hour = datetime.now(jst).hour
 
     if hour < 11:
-        slot_name = "朝 8:00 配信枠"
+        slot_name = "朝 8:00 配信枠（URLなし・有益情報）"
         post_text = (
             f"【朝のeBay輸出速報📊】\n"
             f"本日のドル円為替は 1 USD = {usd_jpy}円！\n"
-            f"海外バイヤーの約58%は北米(US)から購入中。高回転のHGで資金を回し、高単価のMGで利益を積む戦略が有効です。\n"
-            f"自動分析ツール公開中👇\n{COCONALA_URL}"
+            f"海外バイヤーの約58%は北米(US)から購入中。高回転のHGシリーズで資金を回し、高単価のMGで利益を積み上げる戦略が有効です。\n"
+            f"#eBay輸出 #せどり #物販"
         )
     elif hour < 17:
-        slot_name = "昼 12:00 配信枠"
+        slot_name = "昼 12:00 配信枠（ツール案内あり）"
         med_jpy = int(124.0 * usd_jpy)
         profit = med_jpy - 9900 - int(med_jpy * 0.135) - 2200
         rate = round((profit / med_jpy) * 100, 1)
@@ -48,12 +48,12 @@ def build_post_data(usd_jpy: float) -> tuple[str, str]:
             f"国内ECとの価格差＆最新為替を自動計算する分析シートはこちら👇\n{COCONALA_URL}"
         )
     else:
-        slot_name = "夜 20:00 配信枠"
+        slot_name = "夜 20:00 配信枠（URLなし・市場分析）"
         post_text = (
             f"【夜のeBay市場分析🔍】\n"
             f"直近集計の日本人セラー占有率は約59.3%！国内ECに安定した仕入れルートがある証拠です。\n"
-            f"感覚ではなく最新為替(1ドル={usd_jpy}円)とデータで仕入れると赤字が激減します。\n"
-            f"詳細👇\n{COCONALA_URL}"
+            f"感覚ではなく最新為替(1ドル={usd_jpy}円)とデータで仕入れると赤字仕入れが激減します。\n"
+            f"#eBay #物販副業 #リサーチ"
         )
 
     return slot_name, post_text
