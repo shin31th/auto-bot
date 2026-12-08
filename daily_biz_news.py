@@ -35,9 +35,29 @@ def fetch_latest_news(limit: int = 8) -> list[dict]:
     return articles
 
 
+def get_available_models() -> list[str]:
+    models = []
+    try:
+        list_url = (
+            "https://generativelanguage.googleapis."
+            + f"com/v1beta/models?key={GEMINI_API_KEY}"
+        )
+        req = urllib.request.Request(list_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as res:
+            data = json.loads(res.read().decode("utf-8"))
+        for m in data.get("models", []):
+            name = m.get("name", "").replace("models/", "")
+            methods = m.get("supportedGenerationMethods", [])
+            if "generateContent" in methods and "flash" in name:
+                models.append(name)
+    except Exception as e:
+        print("モデル一覧取得エラー:", e)
+    return models + ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-1.5-flash"]
+
+
 def summarize_with_gemini(articles: list[dict]) -> str:
     if not GEMINI_API_KEY:
-        raise ValueError("GEMINI_API_KEY is not set.")
+        return "（※GEMINI_API_KEY未設定のためヘッドライン一覧のみ表示します）"
 
     news_text = "\n".join(
         [f"- {a['title']}（{a['desc'][:120]}）" for a in articles]
@@ -51,9 +71,7 @@ def summarize_with_gemini(articles: list[dict]) -> str:
         f"{news_text}"
     )
 
-    models = ["gemini-2.5-flash", "gemini-2.0-flash"]
-    last_error = None
-    for model in models:
+    for model in get_available_models():
         try:
             url = (
                 "https://generativelanguage.googleapis."
@@ -68,11 +86,13 @@ def summarize_with_gemini(articles: list[dict]) -> str:
             )
             with urllib.request.urlopen(req, timeout=25) as res:
                 data = json.loads(res.read().decode("utf-8"))
+            print(f"使用モデル成功: {model}")
             return data["candidates"][0]["content"]["parts"][0]["text"].strip()
         except Exception as e:
-            last_error = e
+            print(f"モデル試行スキップ ({model}): {e}")
             continue
-    raise RuntimeError(f"Gemini要約失敗: {last_error}")
+
+    return "\n".join([f"・{a['title']}" for a in articles[:5]])
 
 
 def send_to_slack(summary_text: str, articles: list[dict]) -> None:
