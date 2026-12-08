@@ -1,5 +1,8 @@
+import html
 import json
 import os
+import re
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -7,10 +10,18 @@ from datetime import datetime, timedelta, timezone
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 SLACK_WEBHOOK_URL = os.environ.get("SLACK_URL", "")
 
+# GitHubの海外サーバーIPでもブロックされない公式RSS一覧
 RSS_URLS = [
-    "https://nhk.or." + "jp/rss/news/cat5.xml",
-    "https://yahoo.co." + "jp/rss/topics/business.xml",
+    "https://news.google." + "com/rss/headlines/section/topic/BUSINESS?hl=ja&gl=JP&ceid=JP:ja",
+    "https://toyokeizai." + "net/list/feed/rss",
+    "https://rss.itmedia." + "co.jp/rss/2.0/business.xml",
 ]
+
+
+def clean_html(raw_text: str) -> str:
+    text = html.unescape(raw_text or "")
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def fetch_latest_news(limit: int = 8) -> list[dict]:
@@ -18,13 +29,17 @@ def fetch_latest_news(limit: int = 8) -> list[dict]:
     seen_titles = set()
     for rss_url in RSS_URLS:
         try:
-            req = urllib.request.Request(rss_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=10) as res:
-                root = ET.fromstring(res.read())
+            req = urllib.request.Request(
+                rss_url,
+                headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+            )
+            with urllib.request.urlopen(req, timeout=12) as res:
+                xml_bytes = res.read()
+            root = ET.fromstring(xml_bytes)
             for item in root.findall(".//item"):
-                title = (item.findtext("title") or "").strip()
+                title = clean_html(item.findtext("title") or "")
                 link = (item.findtext("link") or "").strip()
-                desc = (item.findtext("description") or "").strip()
+                desc = clean_html(item.findtext("description") or "")
                 if title and title not in seen_titles:
                     seen_titles.add(title)
                     articles.append({"title": title, "link": link, "desc": desc})
@@ -57,7 +72,7 @@ def get_available_models() -> list[str]:
 
 def summarize_with_gemini(articles: list[dict]) -> str:
     if not GEMINI_API_KEY:
-        return "（※GEMINI_API_KEY未設定のためヘッドライン一覧のみ表示します）"
+        return "\n".join([f"・{a['title']}" for a in articles[:5]])
 
     news_text = "\n".join(
         [f"- {a['title']}（{a['desc'][:120]}）" for a in articles]
@@ -119,6 +134,7 @@ def send_to_slack(summary_text: str, articles: list[dict]) -> None:
 
 def main():
     articles = fetch_latest_news(limit=8)
+    print(f"取得ニュース件数: {len(articles)}件")
     if not articles:
         raise RuntimeError("ニュース記事を取得できませんでした。")
     summary = summarize_with_gemini(articles)
