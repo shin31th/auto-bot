@@ -1,0 +1,22 @@
+name: Daily X Post Draft to Slack
+
+on:
+  schedule:
+    # 日本時間 8:00 (UTC 23:00), 12:00 (UTC 03:00), 20:00 (UTC 11:00)
+    - cron: '0 23 * * *'
+    - cron: '0 3 * * *'
+    - cron: '0 11 * * *'
+  workflow_dispatch:
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Send X draft to Slack
+        env:
+          SLACK_URL: ${{ secrets.SLACK_URL }}
+        run: python x_daily_post.py
