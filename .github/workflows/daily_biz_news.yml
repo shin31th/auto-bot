@@ -1,0 +1,21 @@
+name: Daily Business News to Slack
+
+on:
+  schedule:
+    # 00分のサーバー渋滞を避けるため日本時間 11:47 (UTC 02:47) に設定（12時頃に届きます）
+    - cron: '47 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Summarize news and send to Slack
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SLACK_URL: ${{ secrets.SLACK_URL }}
+        run: python daily_biz_news.py
