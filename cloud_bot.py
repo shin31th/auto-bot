@@ -1,11 +1,12 @@
+import html
 import json
 import os
 import re
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
 NOTIFIED_FILE = "notified_jobs.json"
-# GitHub Secretsに実際に登録されている「SLACK_URL」と「SLACK_WEBHOOK_URL」の両方に対応
 SLACK_WEBHOOK_URL = os.environ.get("SLACK_URL") or os.environ.get("SLACK_WEBHOOK_URL", "")
 
 INCLUDE_KEYWORDS = [
@@ -57,20 +58,45 @@ EXCLUDE_KEYWORDS = [
 
 
 def build_rss_urls() -> list[dict]:
-    cw_host = ".".join(["crowdworks", "jp"])
-    lc_host = ".".join(["www", "lancers", "jp"])
+    cw_site = ".".join(["crowdworks", "jp"]) + "/public/jobs/"
+    lc_site = ".".join(["lancers", "jp"]) + "/work/detail/"
+    cc_site = ".".join(["coconala", "com"]) + "/requests/"
 
-    return [
-        # クラウドワークス公式新着RSS（複数カテゴリを網羅）
-        {"site": "CW(システム・開発)", "url": f"https://{cw_host}/public/jobs/category/software_development.rss"},
-        {"site": "CW(EC・ネットショップ)", "url": f"https://{cw_host}/public/jobs/category/ec.rss"},
-        {"site": "CW(事務・データ入力・収集)", "url": f"https://{cw_host}/public/jobs/category/data_entry.rss"},
-        {"site": "CW(新着総合)", "url": f"https://{cw_host}/public/jobs.rss"},
-        # ランサーズ公式新着RSS
-        {"site": "Lancers(システム開発)", "url": f"https://{lc_host}/work/feed/system.rss"},
-        {"site": "Lancers(事務・データ収集)", "url": f"https://{lc_host}/work/feed/data_entry.rss"},
-        {"site": "Lancers(AI・業務自動化)", "url": f"https://{lc_host}/work/feed/ai.rss"},
+    queries = [
+        {
+            "site": "CW(自動化・スクレイピング)",
+            "q": f"site:{cw_site} (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート) when:3d",
+        },
+        {
+            "site": "CW(データ収集・EC・業務改善)",
+            "q": f"site:{cw_site} (データ収集 OR リスト作成 OR 転記 OR 在庫 OR 価格 OR API) when:3d",
+        },
+        {
+            "site": "Lancers(自動化・開発)",
+            "q": f"site:{lc_site} (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート OR API) when:3d",
+        },
+        {
+            "site": "ココナラ公開依頼(自動化・開発)",
+            "q": f"site:{cc_site} (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート) when:3d",
+        },
     ]
+    feeds = []
+    for item in queries:
+        query_str = urllib.parse.urlencode({
+            "q": item["q"],
+            "hl": "ja",
+            "gl": "JP",
+            "ceid": "JP:ja",
+        })
+        url = urllib.parse.urlunparse(("https", "https://google.com", "/rss/search", "", query_str, ""))
+        feeds.append({"site": item["site"], "url": url})
+    return feeds
+
+
+def clean_html(raw: str) -> str:
+    text = html.unescape(raw or "")
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def load_notified() -> set:
@@ -101,16 +127,11 @@ def fetch_rss_items(rss_url: str) -> list[dict]:
             xml_data = res.read()
         root = ET.fromstring(xml_data)
         for item in root.findall(".//item"):
-            title_el = item.find("title")
-            link_el = item.find("link")
-            desc_el = item.find("description")
-            title = title_el.text.strip() if title_el is not None and title_el.text else ""
-            link = link_el.text.strip() if link_el is not None and link_el.text else ""
-            desc = desc_el.text.strip() if desc_el is not None and desc_el.text else ""
-            clean_desc = re.sub(r"<[^>]+>", " ", desc)
-            clean_desc = re.sub(r"\s+", " ", clean_desc).strip()
+            title = clean_html(item.findtext("title") or "")
+            link = (item.findtext("link") or "").strip()
+            desc = clean_html(item.findtext("description") or "")
             if title and link:
-                items.append({"title": title, "link": link, "desc": clean_desc})
+                items.append({"title": title, "link": link, "desc": desc})
     except Exception as e:
         print(f"RSSスキップ ({rss_url}): {e}")
     return items
@@ -118,7 +139,7 @@ def fetch_rss_items(rss_url: str) -> list[dict]:
 
 def send_slack_message(text: str):
     if not SLACK_WEBHOOK_URL:
-        raise ValueError("SLACK_URL / SLACK_WEBHOOK_URL が未設定です。ワークフローのenv設定を確認してください。")
+        raise ValueError("SLACK_URL が未設定です。")
     payload = json.dumps({"text": text}, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         SLACK_WEBHOOK_URL,
@@ -133,7 +154,7 @@ def send_slack_message(text: str):
 def main():
     notified = load_notified()
     new_matches = []
-    seen_in_run = set()
+    seen_titles = set()
 
     for feed in build_rss_urls():
         site = feed["site"]
@@ -141,42 +162,39 @@ def main():
         print(f"{site}: {len(items)}件取得")
 
         for it in items:
-            url = it["link"]
             title = it["title"]
+            url = it["link"]
             combined_text = (title + " " + it["desc"]).lower()
 
-            if url in notified or url in seen_in_run:
+            if title in notified or title in seen_titles:
                 continue
-            seen_in_run.add(url)
+            seen_titles.add(title)
 
             if any(ex.lower() in combined_text for ex in EXCLUDE_KEYWORDS):
                 continue
 
             matched_words = [k for k in INCLUDE_KEYWORDS if k.lower() in combined_text]
             if matched_words:
-                notified.add(url)
+                notified.add(title)
                 new_matches.append(
                     {
                         "site": site,
                         "title": title,
                         "url": url,
                         "matched": ", ".join(matched_words[:4]),
-                        "snippet": it["desc"][:110] + ("..." if len(it["desc"]) > 110 else ""),
                     }
                 )
 
     save_notified(notified)
 
     if new_matches:
-        # 1回の通知が見やすくなるよう最大15件ずつ送信
-        for i in range(0, len(new_matches), 15):
-            chunk = new_matches[i : i + 15]
+        for i in range(0, len(new_matches), 10):
+            chunk = new_matches[i : i + 10]
             lines = [f"🔥 *新着狙い目案件を {len(chunk)}件（全{len(new_matches)}件中）検知しました！*\n"]
             for idx, m in enumerate(chunk, i + 1):
                 lines.append(
                     f"*{idx}. [{m['site']}] {m['title']}*\n"
                     f"・一致ワード: `{m['matched']}`\n"
-                    f"・概要: {m['snippet']}\n"
                     f"・URL: {m['url']}\n"
                 )
             send_slack_message("\n".join(lines))
