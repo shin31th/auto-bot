@@ -2,35 +2,29 @@ name: 3-Site Job Patrol Bot
 
 on:
   schedule:
-    - cron: '0 0,3,6,9,12 * * *'
+    - cron: '17 */3 * * *'
   workflow_dispatch:
-
-permissions:
-  contents: write
 
 jobs:
   patrol:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
-      - name: Install dependencies
-        run: pip install requests
-
+      - name: Install Playwright and Chromium
+        run: |
+          pip install playwright
+          playwright install chromium
       - name: Run job patrol script
         env:
           SLACK_URL: ${{ secrets.SLACK_URL }}
         run: python cloud_bot.py
-
       - name: Save notified history
         run: |
-          git config --local user.email "action@github.com"
-          git config --local user.name "GitHub Action"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@https://github.com"
           git add notified_jobs.json || true
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update notified jobs" && git push)
+          git diff --staged --quiet || git commit -m "chore: update notified jobs"
+          git push || true
