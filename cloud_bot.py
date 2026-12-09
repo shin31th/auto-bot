@@ -57,42 +57,6 @@ EXCLUDE_KEYWORDS = [
 ]
 
 
-def build_rss_urls() -> list[dict]:
-    cw_site = ".".join(["crowdworks", "jp"]) + "/public/jobs/"
-    lc_site = ".".join(["lancers", "jp"]) + "/work/detail/"
-    cc_site = ".".join(["coconala", "com"]) + "/requests/"
-
-    queries = [
-        {
-            "site": "CW(自動化・スクレイピング)",
-            "q": f"site:{cw_site} (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート) when:3d",
-        },
-        {
-            "site": "CW(データ収集・EC・業務改善)",
-            "q": f"site:{cw_site} (データ収集 OR リスト作成 OR 転記 OR 在庫 OR 価格 OR API) when:3d",
-        },
-        {
-            "site": "Lancers(自動化・開発)",
-            "q": f"site:{lc_site} (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート OR API) when:3d",
-        },
-        {
-            "site": "ココナラ公開依頼(自動化・開発)",
-            "q": f"site:{cc_site} (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート) when:3d",
-        },
-    ]
-    feeds = []
-    for item in queries:
-        query_str = urllib.parse.urlencode({
-            "q": item["q"],
-            "hl": "ja",
-            "gl": "JP",
-            "ceid": "JP:ja",
-        })
-        url = urllib.parse.urlunparse(("https", "https://google.com", "/rss/search", "", query_str, ""))
-        feeds.append({"site": item["site"], "url": url})
-    return feeds
-
-
 def clean_html(raw: str) -> str:
     text = html.unescape(raw or "")
     text = re.sub(r"<[^>]+>", " ", text)
@@ -116,30 +80,118 @@ def save_notified(urls: set):
         json.dump(trimmed, f, ensure_ascii=False, indent=2)
 
 
-def fetch_rss_items(rss_url: str) -> list[dict]:
+def fetch_html(url: str) -> str:
     req = urllib.request.Request(
-        rss_url,
-        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
+        url,
+        headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
+        },
     )
+    with urllib.request.urlopen(req, timeout=20) as res:
+        return res.read().decode("utf-8", errors="ignore")
+
+
+def scrape_crowdworks() -> list[dict]:
     items = []
-    try:
-        with urllib.request.urlopen(req, timeout=20) as res:
-            xml_data = res.read()
-        root = ET.fromstring(xml_data)
-        for item in root.findall(".//item"):
-            title = clean_html(item.findtext("title") or "")
-            link = (item.findtext("link") or "").strip()
-            desc = clean_html(item.findtext("description") or "")
-            if title and link:
-                items.append({"title": title, "link": link, "desc": desc})
-    except Exception as e:
-        print(f"RSSスキップ ({rss_url}): {e}")
+    search_urls = [
+        urllib.parse.urlunparse(("https", "crowdworks.jp", "/public/jobs/search", "", "category_id=282&order=new", "")),
+        urllib.parse.urlunparse(("https", "crowdworks.jp", "/public/jobs/search", "", "category_id=226&order=new", "")),
+        urllib.parse.urlunparse(("https", "crowdworks.jp", "/public/jobs/search", "", "order=new", "")),
+    ]
+    seen = set()
+    for s_url in search_urls:
+        try:
+            page = fetch_html(s_url)
+            # Vue埋め込みJSONデータから案件を抽出
+            m = re.search(r'data="([^"]+)"', page)
+            if m:
+                raw_json = html.unescape(m.group(1))
+                data = json.loads(raw_json)
+                offers = (
+                    data.get("searchResult", {}).get("job_offers")
+                    or data.get("job_offers")
+                    or []
+                )
+                for job in offers:
+                    jid = job.get("id")
+                    title = (job.get("title") or "").strip()
+                    desc = (job.get("description_digest") or job.get("description") or "").strip()
+                    if jid and title and jid not in seen:
+                        seen.add(jid)
+                        j_url = urllib.parse.urlunparse(("https", "crowdworks.jp", f"/public/jobs/{jid}", "", "", ""))
+                        items.append({"site": "クラウドワークス", "title": title, "url": j_url, "desc": desc})
+            # フォールバック：HTMLリンクから直接抽出
+            if not items:
+                for jid, raw_title in re.findall(r'href="/public/jobs/(\d+)"[^>]*>([^<]{6,120})<', page):
+                    title = clean_html(raw_title)
+                    if jid not in seen and "詳細を見る" not in title:
+                        seen.add(jid)
+                        j_url = urllib.parse.urlunparse(("https", "crowdworks.jp", f"/public/jobs/{jid}", "", "", ""))
+                        items.append({"site": "クラウドワークス", "title": title, "url": j_url, "desc": ""})
+        except Exception as e:
+            print(f"CW取得スキップ ({s_url}): {e}")
+    print(f"クラウドワークス取得数: {len(items)}件")
+    return items
+
+
+def scrape_lancers() -> list[dict]:
+    items = []
+    search_urls = [
+        urllib.parse.urlunparse(("https", "www.lancers.jp", "/work/search/system", "", "open=1&sort=started", "")),
+        urllib.parse.urlunparse(("https", "www.lancers.jp", "/work/search/task", "", "open=1&sort=started", "")),
+    ]
+    seen = set()
+    for s_url in search_urls:
+        try:
+            page = fetch_html(s_url)
+            for wid, raw_title in re.findall(r'href="/work/detail/(\d+)"[^>]*>([\s\S]{6,300}?)</a>', page):
+                title = clean_html(raw_title)
+                if wid not in seen and len(title) >= 6:
+                    seen.add(wid)
+                    w_url = urllib.parse.urlunparse(("https", "www.lancers.jp", f"/work/detail/{wid}", "", "", ""))
+                    items.append({"site": "ランサーズ", "title": title, "url": w_url, "desc": ""})
+        except Exception as e:
+            print(f"Lancers取得スキップ ({s_url}): {e}")
+    print(f"ランサーズ取得数: {len(items)}件")
+    return items
+
+
+def scrape_bing_web_rss() -> list[dict]:
+    items = []
+    cw_q = "site:" + ".".join(["crowdworks", "jp"]) + "/public/jobs/ (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート)"
+    cc_q = "site:" + ".".join(["coconala", "com"]) + "/requests/ (Python OR スクレイピング OR GAS OR 自動化 OR スプレッドシート)"
+    queries = [
+        ("CW(Web検索)", cw_q),
+        ("ココナラ(公開依頼)", cc_q),
+    ]
+    for site_label, q in queries:
+        try:
+            rss_url = urllib.parse.urlunparse((
+                "https",
+                "https://bing.com",
+                "/search",
+                "",
+                urllib.parse.urlencode({"q": q, "format": "rss"}),
+                "",
+            ))
+            xml_text = fetch_html(rss_url)
+            root = ET.fromstring(xml_text.encode("utf-8"))
+            for item in root.findall(".//item"):
+                title = clean_html(item.findtext("title") or "")
+                link = (item.findtext("link") or "").strip()
+                desc = clean_html(item.findtext("description") or "")
+                if title and link:
+                    items.append({"site": site_label, "title": title, "url": link, "desc": desc})
+        except Exception as e:
+            print(f"Bing検索RSSスキップ ({site_label}): {e}")
+    print(f"Web検索RSS取得数: {len(items)}件")
     return items
 
 
 def send_slack_message(text: str):
     if not SLACK_WEBHOOK_URL:
-        raise ValueError("SLACK_URL が未設定です。")
+        raise ValueError("SLACK_URL が未設定です。main.yml の env に SLACK_URL: ${{ secrets.SLACK_URL }} を設定してください。")
     payload = json.dumps({"text": text}, ensure_ascii=False).encode("utf-8")
     req = urllib.request.Request(
         SLACK_WEBHOOK_URL,
@@ -153,39 +205,38 @@ def send_slack_message(text: str):
 
 def main():
     notified = load_notified()
+    all_items = scrape_crowdworks() + scrape_lancers() + scrape_bing_web_rss()
+    print(f"全取得合計: {len(all_items)}件")
+
     new_matches = []
-    seen_titles = set()
+    seen_urls = set()
 
-    for feed in build_rss_urls():
-        site = feed["site"]
-        items = fetch_rss_items(feed["url"])
-        print(f"{site}: {len(items)}件取得")
+    for it in all_items:
+        url = it["url"]
+        title = it["title"]
+        combined_text = (title + " " + it["desc"]).lower()
 
-        for it in items:
-            title = it["title"]
-            url = it["link"]
-            combined_text = (title + " " + it["desc"]).lower()
+        if url in notified or url in seen_urls:
+            continue
+        seen_urls.add(url)
 
-            if title in notified or title in seen_titles:
-                continue
-            seen_titles.add(title)
+        if any(ex.lower() in combined_text for ex in EXCLUDE_KEYWORDS):
+            continue
 
-            if any(ex.lower() in combined_text for ex in EXCLUDE_KEYWORDS):
-                continue
-
-            matched_words = [k for k in INCLUDE_KEYWORDS if k.lower() in combined_text]
-            if matched_words:
-                notified.add(title)
-                new_matches.append(
-                    {
-                        "site": site,
-                        "title": title,
-                        "url": url,
-                        "matched": ", ".join(matched_words[:4]),
-                    }
-                )
+        matched_words = [k for k in INCLUDE_KEYWORDS if k.lower() in combined_text]
+        if matched_words:
+            notified.add(url)
+            new_matches.append(
+                {
+                    "site": it["site"],
+                    "title": title,
+                    "url": url,
+                    "matched": ", ".join(matched_words[:4]),
+                }
+            )
 
     save_notified(notified)
+    print(f"新規一致案件数: {len(new_matches)}件")
 
     if new_matches:
         for i in range(0, len(new_matches), 10):
