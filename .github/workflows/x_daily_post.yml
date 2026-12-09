@@ -2,10 +2,10 @@ name: Daily X Post Draft to Slack
 
 on:
   schedule:
-    # 朝8時頃（7:47 = UTC 22:47）、昼12時頃（11:47 = UTC 02:47）、夕方17時頃（16:47 = UTC 07:47）
+    # 朝8時頃（7:47 = UTC 22:47）、昼12時頃（11:47 = UTC 02:47）、夜20時頃（19:47 = UTC 10:47）
     - cron: '47 22 * * *'
     - cron: '47 2 * * *'
-    - cron: '47 7 * * *'
+    - cron: '47 10 * * *'
   workflow_dispatch:
 
 jobs:
