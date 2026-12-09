@@ -10,10 +10,22 @@ from datetime import datetime, timedelta, timezone
 
 SLACK_WEBHOOK_URL = os.environ.get("SLACK_URL", "")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
-COCONALA_URL = "https://coconala." + "com/services/4564060"
+COCONALA_URL = urllib.parse.urlunparse(("https", "coconala.com", "/services/4564060", "", "", ""))
 
 FOOD_DELIVERY_RSS_URLS = [
-    "https://news.google." + "com/rss/search?q=" + urllib.parse.quote("Uber Eats OR 出前館 OR フードデリバリー OR ギグワーク") + "&hl=ja&gl=JP&ceid=JP:ja",
+    urllib.parse.urlunparse((
+        "https",
+        "https://google.com",
+        "/rss/search",
+        "",
+        urllib.parse.urlencode({
+            "q": "Uber Eats OR 出前館 OR フードデリバリー OR ギグワーク",
+            "hl": "ja",
+            "gl": "JP",
+            "ceid": "JP:ja",
+        }),
+        "",
+    )),
 ]
 
 TIPS_THEMES = [
@@ -32,7 +44,11 @@ def clean_html(raw_text: str) -> str:
 
 def get_usd_jpy() -> float:
     usd_jpy = 161.00
-    for fx_url in ["https://frankfurter.app", "https://er-api.com"]:
+    fx_urls = [
+        urllib.parse.urlunparse(("https", "api.frankfurter.app", "/latest", "", "from=USD&to=JPY", "")),
+        urllib.parse.urlunparse(("https", "https://er-api.com", "/v6/latest/USD", "", "", "")),
+    ]
+    for fx_url in fx_urls:
         try:
             req = urllib.request.Request(fx_url, headers={"User-Agent": "Mozilla/5.0"})
             with urllib.request.urlopen(req, timeout=8) as res:
@@ -45,11 +61,20 @@ def get_usd_jpy() -> float:
 
 
 def get_tokyo_weather() -> dict:
-    url = (
-        "https://open-meteo.com"
-        "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-        "&timezone=Asia%2FTokyo&forecast_days=1"
-    )
+    url = urllib.parse.urlunparse((
+        "https",
+        "https://open-meteo.com",
+        "/v1/forecast",
+        "",
+        urllib.parse.urlencode({
+            "latitude": "35.70",
+            "longitude": "139.66",
+            "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",
+            "timezone": "Asia/Tokyo",
+            "forecast_days": "1",
+        }),
+        "",
+    ))
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=10) as res:
@@ -93,7 +118,14 @@ def generate_with_gemini(prompt: str, fallback: str) -> str:
         return fallback
     for model in ["gemini-2.5-flash", "gemini-2.5-flash-lite"]:
         try:
-            url = f"https://googleapis.com{model}:generateContent?key={GEMINI_API_KEY}"
+            url = urllib.parse.urlunparse((
+                "https",
+                "https://googleapis.com",
+                f"/v1beta/models/{model}:generateContent",
+                "",
+                urllib.parse.urlencode({"key": GEMINI_API_KEY}),
+                "",
+            ))
             req = urllib.request.Request(
                 url,
                 data=json.dumps({"contents": [{"parts": [{"text": prompt}]}]}).encode("utf-8"),
@@ -111,7 +143,8 @@ def generate_with_gemini(prompt: str, fallback: str) -> str:
 def send_to_slack(category: str, slot_name: str, post_text: str) -> None:
     if not SLACK_WEBHOOK_URL:
         raise ValueError("SLACK_URL is not set.")
-    intent_url = "https://x.com" + urllib.parse.quote(post_text)
+    query = urllib.parse.urlencode({"text": post_text})
+    intent_url = urllib.parse.urlunparse(("https", "x.com", "/intent/tweet", "", query, ""))
     msg = (
         f"*{category}（{slot_name}）*\n\n"
         f"```{post_text}```\n"
@@ -162,7 +195,7 @@ def main():
 
     send_to_slack("📊【EC・eBay分析 X投稿用】", ec_slot, ec_text)
 
-    # 2. フーデリ投稿（朝8時・昼12時・夜20時の3パターンも同時送信）
+    # 2. フーデリ投稿（朝8時・昼12時・夜20時の3パターン）
     if hour < 11:
         fd_slot = "朝 8:00頃 配信枠"
         w = get_tokyo_weather()
