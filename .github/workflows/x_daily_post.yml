@@ -2,10 +2,10 @@ name: Daily X Post Draft to Slack
 
 on:
   schedule:
-    # 日本時間 8:00 (UTC 23:00), 12:00 (UTC 03:00), 20:00 (UTC 11:00)
-    - cron: '0 23 * * *'
-    - cron: '0 3 * * *'
-    - cron: '0 11 * * *'
+    # 朝8時頃（7:47 = UTC 22:47）、昼12時頃（11:47 = UTC 02:47）、夕方17時頃（16:47 = UTC 07:47）
+    - cron: '47 22 * * *'
+    - cron: '47 2 * * *'
+    - cron: '47 7 * * *'
   workflow_dispatch:
 
 jobs:
@@ -19,4 +19,5 @@ jobs:
       - name: Send X draft to Slack
         env:
           SLACK_URL: ${{ secrets.SLACK_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python x_daily_post.py
