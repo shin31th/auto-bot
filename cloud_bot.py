@@ -16,7 +16,8 @@ INCLUDE_KEYWORDS = [
 ]
 
 EXCLUDE_KEYWORDS = [
-    "タスク", "アンケート", "モニター", "文字起こし", "記事作成", "ライター", "動画編集", "AIX"
+    "タスク", "アンケート", "モニター", "文字起こし", "記事作成", "ライター", "動画編集", "AIX",
+    "テレアポ", "営業代行"
 ]
 
 def init_db():
@@ -115,8 +116,13 @@ def scrape_lancers(page) -> list[dict]:
     try:
         page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
         page.wait_for_timeout(3000)
+        print("[ランサーズ] ページタイトル:", page.title())
 
-        for a in page.query_selector_all("a"):
+        anchors = page.query_selector_all("a")
+        detail_links = [a.get_attribute("href") or "" for a in anchors if "/work/detail/" in (a.get_attribute("href") or "")]
+        print(f"[ランサーズ] /work/detail/ リンク数: {len(detail_links)}件")
+
+        for a in anchors:
             href = a.get_attribute("href") or ""
             m = re.search(r"/work/detail/(\d+)", href)
             if not m:
