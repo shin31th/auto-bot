@@ -85,7 +85,7 @@ def generate_proposal(job_title: str) -> str:
 def fetch_target_items():
   """監視対象データを取得する（現在は動作確認用のサンプルデータ）"""
   return [{
-      "item_id": "job_1001",
+      "item_id": "job_1002",
       "title": (
           "【Python】ECサイトの価格と在庫を毎日自動取得してSlack通知するツール作成"
       ),
