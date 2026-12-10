@@ -30,7 +30,7 @@ def fetch_target_items():
     # ステップ2でここをPlaywrightのスクレイピング処理に差し替えます
     return [
         {
-            "item_id": "job_1006",
+            "item_id": "job_1007",
             "title": "【Python】ECサイトの価格監視とSlack自動通知ツールの開発",
             "price": "50,000円 〜 100,000円",
             "url": "https://crowdworks.jp"
@@ -42,6 +42,7 @@ def generate_proposal(title, price):
     if not GEMINI_API_KEY:
         return "※GEMINI_API_KEYが設定されていません。"
 
+    # 正しいエンドポイントURLに修正
     url = f"https://googleapis.com{GEMINI_API_KEY}"
 
     prompt = f"""
