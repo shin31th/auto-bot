@@ -1,10 +1,11 @@
 import os
 import re
+import html
 import json
 import time
+import base64
 import urllib.parse
 import urllib.request
-from bs4 import BeautifulSoup
 
 # 環境変数（GitHub Secretsから自動読み込み）
 GAS_WEBAPP_URL = os.environ.get("GAS_WEBAPP_URL", "").strip()
@@ -26,8 +27,14 @@ HEADERS = {
     "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
 }
 
+def strip_html_tags(raw_html):
+    """標準ライブラリのみでHTMLタグとスクリプトを除去してテキスト化"""
+    no_script = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_html, flags=re.DOTALL | re.IGNORECASE)
+    no_tags = re.sub(r"<[^>]+>", " ", no_script)
+    return html.unescape(no_tags)
+
 def get_usd_jpy_rate():
-    """海外IP制限なしの公開為替APIからUSD/JPYを取得（失敗時は150.0円をフォールバック）"""
+    """海外IP制限なしの公開為替APIからUSD/JPYを取得（失敗時は150.0円を使用）"""
     api_url = "https://" + "api.frankfurter." + "app/latest?from=USD&to=JPY"
     try:
         req = urllib.request.Request(api_url, headers=HEADERS)
@@ -47,35 +54,25 @@ def fetch_rakuten_lowest_price(keyword):
     try:
         req = urllib.request.Request(base_url, headers=HEADERS)
         with urllib.request.urlopen(req, timeout=15) as res:
-            html = res.read().decode("utf-8", errors="ignore")
-        soup = BeautifulSoup(html, "html.parser")
+            raw_html = res.read().decode("utf-8", errors="ignore")
+        plain_text = strip_html_tags(raw_html)
         prices = []
-        # 楽天検索結果の価格要素・テキストから抽出（極端なパーツ売り等の1,500円未満は除外）
-        for tag in soup.select("[class*='price']"):
-            text = tag.get_text(strip=True).replace(",", "")
-            m = re.search(r"(\d{4,6})円", text)
-            if m:
-                val = int(m.group(1))
-                if 1500 <= val <= 150000:
-                    prices.append(val)
-        if not prices:
-            # フォールバック：ページ全体の「〇〇円」表記から妥当価格帯を抽出
-            for m in re.finditer(r"(\d{1,3}(?:,\d{3})+)\s*円", soup.get_text()):
-                val = int(m.group(1).replace(",", ""))
-                if 2000 <= val <= 150000:
-                    prices.append(val)
+        # ページ内の「〇〇,〇〇〇円」表記からガンプラ本体の妥当価格帯（2,000〜150,000円）を抽出
+        for m in re.finditer(r"(\d{1,3}(?:,\d{3})+)\s*円", plain_text):
+            val = int(m.group(1).replace(",", ""))
+            if 2000 <= val <= 150000:
+                prices.append(val)
         if prices:
-            lowest = min(prices)
-            return lowest, base_url
+            return min(prices), base_url
         return 0, base_url
     except Exception as e:
         print(f"[ERROR] 楽天価格取得失敗 ({keyword}): {e}")
         return 0, base_url
+
 def get_ebay_oauth_token():
     """eBay Browse API用のOAuthトークンを取得"""
     if not EBAY_CLIENT_ID or not EBAY_CLIENT_SECRET:
         return None
-    import base64
     token_url = "https://" + "api.ebay." + "com/identity/v1/oauth2/token"
     creds = base64.b64encode(f"{EBAY_CLIENT_ID}:{EBAY_CLIENT_SECRET}".encode()).decode()
     headers = {
@@ -114,9 +111,10 @@ def fetch_ebay_avg_price(ebay_query, token=None):
     try:
         req = urllib.request.Request(search_page_url, headers=HEADERS)
         with urllib.request.urlopen(req, timeout=15) as res:
-            html = res.read().decode("utf-8", errors="ignore")
+            raw_html = res.read().decode("utf-8", errors="ignore")
+        plain_text = strip_html_tags(raw_html)
         prices = []
-        for m in re.finditer(r"\$\s*(\d{2,4}(?:\.\d{2})?)", html):
+        for m in re.finditer(r"\$\s*(\d{2,4}(?:\.\d{2})?)", plain_text):
             val = float(m.group(1))
             if 25.0 <= val <= 1500.0:
                 prices.append(val)
@@ -226,3 +224,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
