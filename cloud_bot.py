@@ -1,11 +1,25 @@
-import os
-import sqlite3
 import json
+import os
+import re
+import sqlite3
+import urllib.parse
 import urllib.request
+from playwright.sync_api import sync_playwright
 
 SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 DB_PATH = "jobs.db"
+
+# 抽出したいキーワード（いずれかを含む案件を取得）
+INCLUDE_KEYWORDS = [
+    "Python", "スクレイピング", "自動化", "API", "GAS",
+    "スプレッドシート", "データ収集", "抽出", "通知", "Slack", "LINE", "AI", "Gemini"
+]
+
+# 除外したいキーワード（いずれかを含む案件を除外）
+EXCLUDE_KEYWORDS = [
+    "タスク", "アンケート", "モニター", "文字起こし", "記事作成", "ライター", "動画編集"
+]
 
 
 def init_db():
@@ -25,14 +39,83 @@ def init_db():
 
 
 def fetch_target_items():
-    return [
-        {
-            "item_id": "job_1009",
-            "title": "【Python】ECサイトの価格監視とSlack自動通知ツールの開発",
-            "price": "50,000円 〜 100,000円",
-            "url": "https://crowdworks.jp"
-        }
-    ]
+    cw_host = ".".join(["crowdworks", "jp"])
+    # システム開発・運用カテゴリの新着順一覧URLを安全に組み立て
+    target_url = urllib.parse.urlunparse((
+        "https", cw_host, "/public/jobs/search", "", "category_id=226&order=new", ""
+    ))
+
+    matched_items = []
+    seen_ids = set()
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(
+                user_agent=(
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                ),
+                locale="ja-JP",
+            )
+            page = context.new_page()
+            page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
+            page.wait_for_timeout(3000)  # JS描画待機
+
+            anchors = page.query_selector_all("a")
+            for a in anchors:
+                href = a.get_attribute("href") or ""
+                # /public/jobs/1234567 の形式のみ抽出
+                m = re.match(r"^/public/jobs/(\d+)$", href)
+                if not m:
+                    continue
+
+                job_num = m.group(1)
+                item_id = f"cw_{job_num}"
+                if item_id in seen_ids:
+                    continue
+
+                raw_title = a.inner_text() or ""
+                title = re.sub(r"\s+", " ", raw_title).strip()
+                if len(title) < 8:
+                    continue
+
+                seen_ids.add(item_id)
+                lower_title = title.lower()
+
+                # 除外キーワード判定
+                if any(ex.lower() in lower_title for ex in EXCLUDE_KEYWORDS):
+                    continue
+
+                # 希望キーワード判定
+                if not any(inc.lower() in lower_title for inc in INCLUDE_KEYWORDS):
+                    continue
+
+                # 親要素のテキストから予算（円）を簡易抽出
+                price = "詳細ページ参照"
+                parent_text = a.evaluate("el => el.parentElement ? el.parentElement.innerText : ''")
+                price_match = re.search(r"([0-9,]+円\s*[〜~]\s*[0-9,]+円|[0-9,]+円)", parent_text)
+                if price_match:
+                    price = price_match.group(1)
+
+                job_url = urllib.parse.urlunparse(("https", cw_host, href, "", "", ""))
+                matched_items.append({
+                    "item_id": item_id,
+                    "title": title,
+                    "price": price,
+                    "url": job_url
+                })
+
+                # テスト時の通知過多・API制限防止のため最大3件まで
+                if len(matched_items) >= 3:
+                    break
+
+            browser.close()
+    except Exception as e:
+        print(f"スクレイピングエラー: {e}")
+
+    print(f"フィルタ通過案件数: {len(matched_items)}件")
+    return matched_items
 
 
 def get_available_flash_models():
@@ -54,7 +137,6 @@ def get_available_flash_models():
                 and ("flash" in m["name"] or "hydrogen" in m["name"])
             ]
             if available:
-                # 優先順位順に並べ替え
                 ordered = [c for c in candidates if c in available]
                 for a in available:
                     if a not in ordered:
