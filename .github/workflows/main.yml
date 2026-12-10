@@ -8,6 +8,8 @@ on:
 jobs:
   patrol:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,12 +21,12 @@ jobs:
           playwright install chromium
       - name: Run job patrol script
         env:
-          SLACK_URL: ${{ secrets.SLACK_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: python cloud_bot.py
       - name: Save notified history
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@https://github.com"
-          git add notified_jobs.json || true
-          git diff --staged --quiet || git commit -m "chore: update notified jobs"
+          git add jobs.db || true
+          git diff --staged --quiet || git commit -m "chore: update jobs database"
           git push || true
