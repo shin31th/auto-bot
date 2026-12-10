@@ -10,13 +10,11 @@ SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 DB_PATH = "jobs.db"
 
-# 抽出したいキーワード（いずれかを含む案件を取得）
 INCLUDE_KEYWORDS = [
     "Python", "スクレイピング", "自動化", "API", "GAS",
     "スプレッドシート", "データ収集", "抽出", "通知", "Slack", "LINE", "AI", "Gemini"
 ]
 
-# 除外したいキーワード（いずれかを含む案件を除外）
 EXCLUDE_KEYWORDS = [
     "タスク", "アンケート", "モニター", "文字起こし", "記事作成", "ライター", "動画編集", "AIX"
 ]
@@ -40,7 +38,6 @@ def is_keyword_matched(text: str, keywords: list[str]) -> bool:
     lower_text = text.lower()
     for kw in keywords:
         kw_lower = kw.lower()
-        # 英数字のみのキーワードは単語境界で判定（AIXなどでAIが誤ヒットするのを防ぐ）
         if re.match(r"^[a-z0-9]+$", kw_lower):
             if re.search(rf"(?<![a-z0-9]){re.escape(kw_lower)}(?![a-z0-9])", lower_text):
                 return True
@@ -311,3 +308,10 @@ def send_slack_notification(message):
         SLACK_WEBHOOK_URL,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
+        method="POST"
+    )
+
+    try:
+        with urllib.request.urlopen(req) as res:
+            print("Slack通知成功:", res.status)
+    except Exception as e:
