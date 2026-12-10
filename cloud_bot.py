@@ -51,9 +51,8 @@ def generate_proposal(job_title: str) -> str:
     return "エラー: GEMINI_API_KEY が設定されていません。"
 
   host = "https://googleapis.com"
-  path = "/v1beta/models/gemini-2.5-flash:generateContent"
-  url = f"https://{host}{path}?key={GEMINI_API_KEY}"
-
+    path = "/v1beta/models/gemini-2.5-flash:generateContent"
+    url = f"https://{host}{path}?key={GEMINI_API_KEY}"
   prompt = (
       "あなたはPython業務自動化のエンジニアです。"
       "以下のクラウドソーシング案件に対して、クライアントに響く簡潔な応募文（300文字程度）と、"
@@ -83,7 +82,7 @@ def generate_proposal(job_title: str) -> str:
 def fetch_target_items():
   """監視対象データを取得する（現在は動作確認用のサンプルデータ）"""
   return [{
-      "item_id": "job_1004",
+      "item_id": "job_1005",
       "title": (
           "【Python】ECサイトの価格と在庫を毎日自動取得してSlack通知するツール作成"
       ),
