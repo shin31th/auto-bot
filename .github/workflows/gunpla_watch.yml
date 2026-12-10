@@ -2,7 +2,7 @@ name: Gunpla Release Watch & Analyzer
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '0 * * * *'
   workflow_dispatch:
   push:
     paths:
@@ -26,6 +26,9 @@ jobs:
 
       - name: Run analyzer.py
         env:
+          YAHOO_APP_ID: ${{ secrets.YAHOO_APP_ID }}
           EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
           EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+          GAS_WEBAPP_URL: ${{ secrets.GAS_WEBAPP_URL }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: python analyzer.py
