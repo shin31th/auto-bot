@@ -83,10 +83,7 @@ def generate_proposal(job_title: str) -> str:
 
 
 def fetch_target_items():
-  """監視対象データを取得する（現在は動作確認用のサンプルデータ）
-
-  ※本番運用時はここを実際のスクレイピングやAPI取得処理に差し替えます
-  """
+  """監視対象データを取得する（現在は動作確認用のサンプルデータ）"""
   return [{
       "item_id": "job_1001",
       "title": (
