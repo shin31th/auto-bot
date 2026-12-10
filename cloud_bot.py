@@ -20,6 +20,7 @@ EXCLUDE_KEYWORDS = [
     "テレアポ", "営業代行"
 ]
 
+
 def init_db():
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -35,6 +36,7 @@ def init_db():
     conn.commit()
     return conn
 
+
 def is_keyword_matched(text: str, keywords: list[str]) -> bool:
     lower_text = text.lower()
     for kw in keywords:
@@ -47,6 +49,7 @@ def is_keyword_matched(text: str, keywords: list[str]) -> bool:
                 return True
     return False
 
+
 def extract_price_from_card(anchor_element) -> str:
     card_text = anchor_element.evaluate("""el => {
         const card = el.closest('li, article, tr, [class*="job"], [class*="item"], [class*="cassette"], [class*="request"]');
@@ -57,6 +60,7 @@ def extract_price_from_card(anchor_element) -> str:
         card_text
     )
     return price_match.group(1) if price_match else "詳細ページ参照"
+
 
 def scrape_crowdworks(page) -> list[dict]:
     host = ".".join(["crowdworks", "jp"])
@@ -105,58 +109,6 @@ def scrape_crowdworks(page) -> list[dict]:
     print(f"[クラウドワークス] フィルタ通過: {len(results)}件")
     return results
 
-def scrape_lancers(page) -> list[dict]:
-    host = ".".join(["www", "lancers", "jp"])
-    target_url = urllib.parse.urlunparse((
-        "https", host, "/work/search/system", "", "open=1&sort=started", ""
-    ))
-    results = []
-    seen_ids = set()
-
-    try:
-        page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(3000)
-        print("[ランサーズ] ページタイトル:", page.title())
-
-        anchors = page.query_selector_all("a")
-        detail_links = [a.get_attribute("href") or "" for a in anchors if "/work/detail/" in (a.get_attribute("href") or "")]
-        print(f"[ランサーズ] /work/detail/ リンク数: {len(detail_links)}件")
-
-        for a in anchors:
-            href = a.get_attribute("href") or ""
-            m = re.search(r"/work/detail/(\d+)", href)
-            if not m:
-                continue
-
-            job_num = m.group(1)
-            item_id = f"lc_{job_num}"
-            if item_id in seen_ids:
-                continue
-
-            title = re.sub(r"\s+", " ", a.inner_text() or "").strip()
-            if len(title) < 8:
-                continue
-
-            seen_ids.add(item_id)
-            if is_keyword_matched(title, EXCLUDE_KEYWORDS) or not is_keyword_matched(title, INCLUDE_KEYWORDS):
-                continue
-
-            price = extract_price_from_card(a)
-            job_url = urllib.parse.urlunparse(("https", host, f"/work/detail/{job_num}", "", "", ""))
-            results.append({
-                "site": "ランサーズ",
-                "item_id": item_id,
-                "title": title,
-                "price": price,
-                "url": job_url
-            })
-            if len(results) >= 3:
-                break
-    except Exception as e:
-        print(f"[ランサーズ] スクレイピングエラー: {e}")
-
-    print(f"[ランサーズ] フィルタ通過: {len(results)}件")
-    return results
 
 def scrape_coconala(page) -> list[dict]:
     host = ".".join(["coconala", "com"])
@@ -206,6 +158,7 @@ def scrape_coconala(page) -> list[dict]:
     print(f"[ココナラ] フィルタ通過: {len(results)}件")
     return results
 
+
 def fetch_target_items() -> list[dict]:
     all_matched = []
     try:
@@ -221,7 +174,6 @@ def fetch_target_items() -> list[dict]:
             page = context.new_page()
 
             all_matched.extend(scrape_crowdworks(page))
-            all_matched.extend(scrape_lancers(page))
             all_matched.extend(scrape_coconala(page))
 
             browser.close()
@@ -232,7 +184,9 @@ def fetch_target_items() -> list[dict]:
     return all_matched
 def get_available_flash_models():
     host = "generativelanguage." + "googleapis.com"
-    list_url = f"https://{host}/v1beta/models?key={GEMINI_API_KEY}"
+    list_url = urllib.parse.urlunparse((
+        "https", host, "/v1beta/models", "", f"key={GEMINI_API_KEY}", ""
+    ))
     candidates = [
         "gemini-3.8-flash",
         "gemini-3.5-flash-lite",
@@ -257,6 +211,7 @@ def get_available_flash_models():
     except Exception:
         pass
     return candidates
+
 
 def generate_proposal(site, title, price):
     if not GEMINI_API_KEY:
@@ -286,7 +241,9 @@ def generate_proposal(site, title, price):
     last_error = ""
     for model in models:
         path = f"/v1beta/models/{model}:generateContent"
-        url = f"https://{host}{path}?key={GEMINI_API_KEY}"
+        url = urllib.parse.urlunparse((
+            "https", host, path, "", f"key={GEMINI_API_KEY}", ""
+        ))
         req = urllib.request.Request(
             url,
             data=json.dumps(payload).encode("utf-8"),
@@ -302,6 +259,7 @@ def generate_proposal(site, title, price):
             continue
 
     return f"Gemini API エラー: {last_error}"
+
 
 def send_slack_notification(message):
     if not SLACK_WEBHOOK_URL:
@@ -321,6 +279,7 @@ def send_slack_notification(message):
             print("Slack通知成功:", res.status)
     except Exception as e:
         print("Slack通知エラー:", e)
+
 
 def main():
     conn = init_db()
@@ -371,6 +330,7 @@ def main():
             conn.commit()
 
     conn.close()
+
 
 if __name__ == "__main__":
     main()
