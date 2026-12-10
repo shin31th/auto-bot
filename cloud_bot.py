@@ -1,7 +1,6 @@
 import json
 import os
 import sqlite3
-import urllib.parse
 import urllib.request
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -51,10 +50,9 @@ def generate_proposal(job_title: str) -> str:
   if not GEMINI_API_KEY:
     return "エラー: GEMINI_API_KEY が設定されていません。"
 
-   host = "https://googleapis.com"
+  host = "https://googleapis.com"
   path = "/v1beta/models/gemini-2.5-flash:generateContent"
   url = f"https://{host}{path}?key={GEMINI_API_KEY}"
-
 
   prompt = (
       "あなたはPython業務自動化のエンジニアです。"
