@@ -17,6 +17,11 @@ SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "")
 EBAY_FEE_RATE = 0.135
 INTL_SHIPPING_JPY = 2200
 
+COMMON_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "application/json",
+}
+
 TARGET_MODELS = [
     {"grade": "RG", "jp_query": "RG 1/144 サザビー", "en_query": "RG 1/144 Sazabi Gundam"},
     {"grade": "RG", "jp_query": "RG 1/144 νガンダム", "en_query": "RG 1/144 Nu Gundam"},
@@ -32,9 +37,11 @@ NG_WORDS = ["中古", "ジャンク", "訳あり", "箱なし", "組立済", "�
 
 
 def fetch_usd_jpy_rate() -> float:
-    url = urllib.parse.urlunparse(("https", "https://er-api.com", "/v6/latest/USD", "", "", ""))
+    params = urllib.parse.urlencode({"from": "USD", "to": "JPY"})
+    url = urllib.parse.urlunparse(("https", "api.frankfurter.app", "/latest", "", params, ""))
+    req = urllib.request.Request(url, headers=COMMON_HEADERS)
     try:
-        with urllib.request.urlopen(url, timeout=10) as res:
+        with urllib.request.urlopen(req, timeout=10) as res:
             data = json.loads(res.read().decode("utf-8"))
             return round(float(data["rates"]["JPY"]), 2)
     except Exception as e:
@@ -62,8 +69,9 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
         params,
         "",
     ))
+    req = urllib.request.Request(url, headers=COMMON_HEADERS)
     try:
-        with urllib.request.urlopen(url, timeout=15) as res:
+        with urllib.request.urlopen(req, timeout=15) as res:
             data = json.loads(res.read().decode("utf-8"))
         for hit in data.get("hits", []):
             name = hit.get("name", "")
@@ -72,37 +80,13 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
             if price < 1200 or any(ng in name for ng in NG_WORDS):
                 continue
             return price, item_url
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        print(f"Yahoo API HTTPエラー ({keyword}): {e.code} {e.reason} / 詳細: {err_body[:200]}")
     except Exception as e:
         print(f"Yahoo API取得エラー ({keyword}): {e}")
     return 0, ""
 
-
-def get_ebay_oauth_token() -> str:
-    if not EBAY_CLIENT_ID or not EBAY_CLIENT_SECRET:
-        return ""
-    creds = base64.b64encode(f"{EBAY_CLIENT_ID}:{EBAY_CLIENT_SECRET}".encode("utf-8")).decode("ascii")
-    token_url = urllib.parse.urlunparse(("https", "https://ebay.com", "/identity/v1/oauth2/token", "", "", ""))
-    scope_url = urllib.parse.urlunparse(("https", "https://ebay.com", "/oauth/api_scope", "", "", ""))
-    body = urllib.parse.urlencode({
-        "grant_type": "client_credentials",
-        "scope": scope_url,
-    }).encode("utf-8")
-
-    req = urllib.request.Request(
-        token_url,
-        data=body,
-        headers={
-            "Authorization": f"Basic {creds}",
-            "Content-Type": "application/x-www-form-urlencoded",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15) as res:
-            return json.loads(res.read().decode("utf-8")).get("access_token", "")
-    except Exception as e:
-        print(f"eBayトークン取得エラー: {e}")
-        return ""
 
 
 def fetch_ebay_market_stats(en_query: str, token: str, jp_price_jpy: int, usd_jpy: float) -> dict:
