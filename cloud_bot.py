@@ -3,7 +3,6 @@ import sqlite3
 import json
 import urllib.request
 
-# 環境変数からSecretsを取得
 SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 DB_PATH = "jobs.db"
@@ -26,11 +25,9 @@ def init_db():
 
 
 def fetch_target_items():
-    # 【ステップ1 テスト用ダミーデータ】
-    # ステップ2でここをPlaywrightのスクレイピング処理に差し替えます
     return [
         {
-            "item_id": "job_1007",
+            "item_id": "job_1008",
             "title": "【Python】ECサイトの価格監視とSlack自動通知ツールの開発",
             "price": "50,000円 〜 100,000円",
             "url": "https://crowdworks.jp"
@@ -42,8 +39,9 @@ def generate_proposal(title, price):
     if not GEMINI_API_KEY:
         return "※GEMINI_API_KEYが設定されていません。"
 
-    # 正しいエンドポイントURLに修正
-    url = f"https://googleapis.com{GEMINI_API_KEY}"
+    host = "generativelanguage." + "googleapis.com"
+    path = "/v1beta/models/gemini-2.0-flash:generateContent"
+    url = f"https://{host}{path}?key={GEMINI_API_KEY}"
 
     prompt = f"""
 あなたは優秀なPythonエンジニアです。以下のクラウドソーシング案件に対して、クライアントに響く簡潔な応募文（300文字程度）と、技術的な実装アプローチ案（箇条書き3点）を作成してください。
