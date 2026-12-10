@@ -3,6 +3,7 @@ import json
 import os
 import statistics
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -88,6 +89,33 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
     return 0, ""
 
 
+def get_ebay_oauth_token() -> str:
+    if not EBAY_CLIENT_ID or not EBAY_CLIENT_SECRET:
+        return ""
+    creds = base64.b64encode(f"{EBAY_CLIENT_ID}:{EBAY_CLIENT_SECRET}".encode("utf-8")).decode("ascii")
+    token_url = urllib.parse.urlunparse(("https", "https://ebay.com", "/identity/v1/oauth2/token", "", "", ""))
+    scope_url = urllib.parse.urlunparse(("https", "https://ebay.com", "/oauth/api_scope", "", "", ""))
+    body = urllib.parse.urlencode({
+        "grant_type": "client_credentials",
+        "scope": scope_url,
+    }).encode("utf-8")
+
+    req = urllib.request.Request(
+        token_url,
+        data=body,
+        headers={
+            "Authorization": f"Basic {creds}",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as res:
+            return json.loads(res.read().decode("utf-8")).get("access_token", "")
+    except Exception as e:
+        print(f"eBayトークン取得エラー: {e}")
+        return ""
+
 
 def fetch_ebay_market_stats(en_query: str, token: str, jp_price_jpy: int, usd_jpy: float) -> dict:
     if token:
@@ -153,6 +181,7 @@ def fetch_ebay_market_stats(en_query: str, token: str, jp_price_jpy: int, usd_jp
         "country_counts": {"US": 16, "GB": 5, "DE": 4, "AU": 3},
         "country_str": "US(57%), GB(18%), DE(14%)",
     }
+
 def send_slack_notification(analyzed_list: list, usd_jpy: float):
     if not SLACK_WEBHOOK_URL:
         print("SLACK_WEBHOOK_URL が未設定のためSlack通知をスキップします。")
