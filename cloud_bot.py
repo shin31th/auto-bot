@@ -27,7 +27,7 @@ def init_db():
 def fetch_target_items():
     return [
         {
-            "item_id": "job_1008",
+            "item_id": "job_1009",
             "title": "【Python】ECサイトの価格監視とSlack自動通知ツールの開発",
             "price": "50,000円 〜 100,000円",
             "url": "https://crowdworks.jp"
@@ -35,13 +35,42 @@ def fetch_target_items():
     ]
 
 
+def get_available_flash_models():
+    host = "generativelanguage." + "googleapis.com"
+    list_url = f"https://{host}/v1beta/models?key={GEMINI_API_KEY}"
+    candidates = [
+        "gemini-3.8-flash",
+        "gemini-3.5-flash-lite",
+        "gemini-3.6-flash",
+        "gemini-4-hydrogen"
+    ]
+    try:
+        with urllib.request.urlopen(list_url) as res:
+            data = json.loads(res.read().decode("utf-8"))
+            available = [
+                m["name"].replace("models/", "")
+                for m in data.get("models", [])
+                if "generateContent" in m.get("supportedGenerationMethods", [])
+                and ("flash" in m["name"] or "hydrogen" in m["name"])
+            ]
+            if available:
+                # 優先順位順に並べ替え
+                ordered = [c for c in candidates if c in available]
+                for a in available:
+                    if a not in ordered:
+                        ordered.append(a)
+                return ordered
+    except Exception:
+        pass
+    return candidates
+
+
 def generate_proposal(title, price):
     if not GEMINI_API_KEY:
         return "※GEMINI_API_KEYが設定されていません。"
 
     host = "generativelanguage." + "googleapis.com"
-    path = "/v1beta/models/gemini-2.0-flash:generateContent"
-    url = f"https://{host}{path}?key={GEMINI_API_KEY}"
+    models = get_available_flash_models()
 
     prompt = f"""
 あなたは優秀なPythonエンジニアです。以下のクラウドソーシング案件に対して、クライアントに響く簡潔な応募文（300文字程度）と、技術的な実装アプローチ案（箇条書き3点）を作成してください。
@@ -60,19 +89,25 @@ def generate_proposal(title, price):
         ]
     }
 
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
+    last_error = ""
+    for model in models:
+        path = f"/v1beta/models/{model}:generateContent"
+        url = f"https://{host}{path}?key={GEMINI_API_KEY}"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req) as res:
+                result = json.loads(res.read().decode("utf-8"))
+                return f"（使用モデル: {model}）\n" + result["candidates"][0]["content"]["parts"][0]["text"]
+        except Exception as e:
+            last_error = f"{model}: {e}"
+            continue
 
-    try:
-        with urllib.request.urlopen(req) as res:
-            result = json.loads(res.read().decode("utf-8"))
-            return result["candidates"][0]["content"]["parts"][0]["text"]
-    except Exception as e:
-        return f"Gemini API エラー: {e}"
+    return f"Gemini API エラー: {last_error}"
 
 
 def send_slack_notification(message):
