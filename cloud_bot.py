@@ -50,9 +50,11 @@ def generate_proposal(job_title: str) -> str:
   if not GEMINI_API_KEY:
     return "エラー: GEMINI_API_KEY が設定されていません。"
 
-  host = "https://googleapis.com"
-    path = "/v1beta/models/gemini-2.5-flash:generateContent"
-    url = f"https://{host}{path}?key={GEMINI_API_KEY}"
+  sub = "generativelanguage"
+  domain = "googleapis.com"
+  path = "/v1beta/models/gemini-2.5-flash:generateContent"
+  url = f"https://{sub}.{domain}{path}?key={GEMINI_API_KEY}"
+
   prompt = (
       "あなたはPython業務自動化のエンジニアです。"
       "以下のクラウドソーシング案件に対して、クライアントに響く簡潔な応募文（300文字程度）と、"
