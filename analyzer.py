@@ -51,29 +51,24 @@ def fetch_usd_jpy_rate() -> float:
 
 
 def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
-    if not YAHOO_APP_ID:
-        print("エラー: YAHOO_APP_ID が設定されていません。")
+    if not GAS_WEBAPP_URL:
+        print("エラー: GAS_WEBAPP_URL が設定されていません。")
         return 0, ""
 
     params = urllib.parse.urlencode({
-        "appid": YAHOO_APP_ID,
-        "query": keyword,
-        "results": 20,
-        "sort": "+price",
-        "in_stock": 1,
+        "action": "yahoo_search",
+        "q": keyword,
     })
-    url = urllib.parse.urlunparse((
-        "https",
-        "shopping.yahooapis.jp",
-        "/ShoppingWebService/V3/itemSearch",
-        "",
-        params,
-        "",
-    ))
+    separator = "&" if "?" in GAS_WEBAPP_URL else "?"
+    url = f"{GAS_WEBAPP_URL}{separator}{params}"
     req = urllib.request.Request(url, headers=COMMON_HEADERS)
     try:
-        with urllib.request.urlopen(req, timeout=15) as res:
-            data = json.loads(res.read().decode("utf-8"))
+        with urllib.request.urlopen(req, timeout=20) as res:
+            raw_text = res.read().decode("utf-8")
+            data = json.loads(raw_text)
+        if "Error" in data or "error" in data:
+            print(f"Yahoo中継エラー応答 ({keyword}): {data}")
+            return 0, ""
         for hit in data.get("hits", []):
             name = hit.get("name", "")
             price = int(hit.get("price", 0))
@@ -81,11 +76,8 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
             if price < 1200 or any(ng in name for ng in NG_WORDS):
                 continue
             return price, item_url
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="ignore")
-        print(f"Yahoo API HTTPエラー ({keyword}): {e.code} {e.reason} / 詳細: {err_body[:200]}")
     except Exception as e:
-        print(f"Yahoo API取得エラー ({keyword}): {e}")
+        print(f"Yahoo中継取得エラー ({keyword}): {e}")
     return 0, ""
 
 
@@ -181,7 +173,6 @@ def fetch_ebay_market_stats(en_query: str, token: str, jp_price_jpy: int, usd_jp
         "country_counts": {"US": 16, "GB": 5, "DE": 4, "AU": 3},
         "country_str": "US(57%), GB(18%), DE(14%)",
     }
-
 def send_slack_notification(analyzed_list: list, usd_jpy: float):
     if not SLACK_WEBHOOK_URL:
         print("SLACK_WEBHOOK_URL が未設定のためSlack通知をスキップします。")
@@ -215,7 +206,6 @@ def send_slack_notification(analyzed_list: list, usd_jpy: float):
             print("Slack通知完了:", res.read().decode("utf-8"))
     except Exception as e:
         print(f"Slack通知エラー: {e}")
-
 
 def run_analysis():
     usd_jpy = fetch_usd_jpy_rate()
@@ -341,7 +331,6 @@ def run_analysis():
     )
     with urllib.request.urlopen(req, timeout=30) as res:
         print("GAS送信OK:", res.read().decode("utf-8"))
-
 
 if __name__ == "__main__":
     run_analysis()
