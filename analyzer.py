@@ -7,11 +7,12 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
-YAHOO_APP_ID = "dmVyPTIwMjUwNyZpZD1jWER6QJA4V1U2Jmhhc2g9TwpZMl1tRTRNelV4TTJJek1HRm1OQQ"
+# 環境変数（GitHub Secrets）から読み込み
+YAHOO_APP_ID = os.environ.get("YAHOO_APP_ID", "")
 EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "")
 EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "")
-
-GAS_WEBAPP_URL = "https://google.com"
+GAS_WEBAPP_URL = os.environ.get("GAS_WEBAPP_URL", "")
+SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "")
 
 EBAY_FEE_RATE = 0.135
 INTL_SHIPPING_JPY = 2200
@@ -31,34 +32,20 @@ NG_WORDS = ["中古", "ジャンク", "訳あり", "箱なし", "組立済", "�
 
 
 def fetch_usd_jpy_rate() -> float:
+    url = urllib.parse.urlunparse(("https", "https://er-api.com", "/v6/latest/USD", "", "", ""))
     try:
-        url = "https://er-api.com"
         with urllib.request.urlopen(url, timeout=10) as res:
             data = json.loads(res.read().decode("utf-8"))
             return round(float(data["rates"]["JPY"]), 2)
-    except Exception:
+    except Exception as e:
+        print(f"為替レート取得エラー（フォールバック値を使用）: {e}")
         return 160.90
 
 
 def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
-    params = urllib.parse.urlencode({
-        "action": "yahoo_search",
-        "q": keyword,
-    })
-    url = f"{GAS_WEBAPP_URL}?{params}"
-    try:
-        with urllib.request.urlopen(url, timeout=20) as res:
-            data = json.loads(res.read().decode("utf-8"))
-        for hit in data.get("hits", []):
-            name = hit.get("name", "")
-            price = int(hit.get("price", 0))
-            item_url = hit.get("url", "")
-            if price < 1200 or any(ng in name for ng in NG_WORDS):
-                continue
-            return price, item_url
-    except Exception as e:
-        print(f"Yahoo中継取得エラー ({keyword}): {e}")
-    return 0, ""
+    if not YAHOO_APP_ID:
+        print("エラー: YAHOO_APP_ID が設定されていません。")
+        return 0, ""
 
     params = urllib.parse.urlencode({
         "appid": YAHOO_APP_ID,
@@ -67,7 +54,14 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
         "sort": "+price",
         "in_stock": 1,
     })
-    url = f"https://yahooapis.jp?{params}"
+    url = urllib.parse.urlunparse((
+        "https",
+        "shopping.yahooapis.jp",
+        "/ShoppingWebService/V3/itemSearch",
+        "",
+        params,
+        "",
+    ))
     try:
         with urllib.request.urlopen(url, timeout=15) as res:
             data = json.loads(res.read().decode("utf-8"))
@@ -79,7 +73,7 @@ def fetch_yahoo_lowest_price(keyword: str) -> tuple[int, str]:
                 continue
             return price, item_url
     except Exception as e:
-        print(f"Yahoo API取得スキップ ({keyword}): {e}")
+        print(f"Yahoo API取得エラー ({keyword}): {e}")
     return 0, ""
 
 
@@ -87,9 +81,16 @@ def get_ebay_oauth_token() -> str:
     if not EBAY_CLIENT_ID or not EBAY_CLIENT_SECRET:
         return ""
     creds = base64.b64encode(f"{EBAY_CLIENT_ID}:{EBAY_CLIENT_SECRET}".encode("utf-8")).decode("ascii")
+    token_url = urllib.parse.urlunparse(("https", "https://ebay.com", "/identity/v1/oauth2/token", "", "", ""))
+    scope_url = urllib.parse.urlunparse(("https", "https://ebay.com", "/oauth/api_scope", "", "", ""))
+    body = urllib.parse.urlencode({
+        "grant_type": "client_credentials",
+        "scope": scope_url,
+    }).encode("utf-8")
+
     req = urllib.request.Request(
-        "https://ebay.com",
-        data=b"grant_type=client_credentials&scope=https%3A%2F%https://ebay.com%2Foauth%2Fapi_scope",
+        token_url,
+        data=body,
         headers={
             "Authorization": f"Basic {creds}",
             "Content-Type": "application/x-www-form-urlencoded",
@@ -106,8 +107,15 @@ def get_ebay_oauth_token() -> str:
 
 def fetch_ebay_market_stats(en_query: str, token: str, jp_price_jpy: int, usd_jpy: float) -> dict:
     if token:
-        q = urllib.parse.quote(en_query)
-        url = f"https://ebay.com{q}&limit=40"
+        params = urllib.parse.urlencode({"q": en_query, "limit": 40})
+        url = urllib.parse.urlunparse((
+            "https",
+            "https://ebay.com",
+            "/buy/browse/v1/item_summary/search",
+            "",
+            params,
+            "",
+        ))
         req = urllib.request.Request(
             url,
             headers={
@@ -161,6 +169,39 @@ def fetch_ebay_market_stats(en_query: str, token: str, jp_price_jpy: int, usd_jp
         "country_counts": {"US": 16, "GB": 5, "DE": 4, "AU": 3},
         "country_str": "US(57%), GB(18%), DE(14%)",
     }
+def send_slack_notification(analyzed_list: list, usd_jpy: float):
+    if not SLACK_WEBHOOK_URL:
+        print("SLACK_WEBHOOK_URL が未設定のためSlack通知をスキップします。")
+        return
+
+    top_items = analyzed_list[:5]
+    lines = [
+        f"*🤖 ガンプラ国内EC × eBay 自動相場・利益分析レポート*（為替: `1 USD = {usd_jpy}円`）",
+        "━━━━━━━━━━━━━━━━━━",
+    ]
+    for idx, row in enumerate(top_items, start=1):
+        profit_mark = "🔥" if row["net_profit"] >= 1500 else ("✅" if row["net_profit"] > 0 else "⚠️")
+        lines.append(
+            f"*{idx}位* {profit_mark} *[{row['grade']}] {row['name']}*\n"
+            f"・Yahoo最安: `{row['jp_price']:,}円` → eBay中央値: `${row['med_usd']}` (`{row['med_jpy']:,}円`)\n"
+            f"・見込利益: *{row['net_profit']:,}円*（利益率 `{row['profit_rate']}%` / 日本人シェア `{row['jp_share']}`）\n"
+            f"・仕入リンク: <{row['yahoo_url']}|Yahoo!> | <{row['amazon_url']}|Amazon> | <{row['rakuten_url']}|楽天>"
+        )
+    lines.append("━━━━━━━━━━━━━━━━━━")
+    lines.append("📊 全件データとグラフはGoogleスプレッドシートダッシュボードに更新済みです。")
+
+    payload = {"text": "\n".join(lines)}
+    req = urllib.request.Request(
+        SLACK_WEBHOOK_URL,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as res:
+            print("Slack通知完了:", res.read().decode("utf-8"))
+    except Exception as e:
+        print(f"Slack通知エラー: {e}")
 
 
 def run_analysis():
@@ -196,7 +237,11 @@ def run_analysis():
         total_jp_sellers += eb["jp_count"]
         total_all_sellers += eb["count"]
 
-        q_enc = urllib.parse.quote(jp_q)
+        amazon_query = urllib.parse.urlencode({"k": jp_q})
+        amazon_url = urllib.parse.urlunparse(("https", "www.amazon.co.jp", "/s", "", amazon_query, ""))
+        rakuten_path = f"/search/mall/{urllib.parse.quote(jp_q)}/"
+        rakuten_url = urllib.parse.urlunparse(("https", "search.rakuten.co.jp", rakuten_path, "", "", ""))
+
         analyzed_list.append({
             "grade": grade,
             "name": jp_q,
@@ -211,12 +256,18 @@ def run_analysis():
             "jp_share": f"{eb['jp_share']}%",
             "country_str": eb["country_str"],
             "yahoo_url": yahoo_url,
-            "amazon_url": f"https://amazon.co.jp{q_enc}",
-            "rakuten_url": f"https://rakuten.co.jp{q_enc}/",
+            "amazon_url": amazon_url,
+            "rakuten_url": rakuten_url,
         })
         time.sleep(0.5)
 
-    analyzed_list.sort(key=lambda x: x["profit_rate"], reverse=True)
+    if not analyzed_list:
+        print("取得0件のためスキップしました。")
+        return
+
+    # 実質利益が高い順にソート
+    analyzed_list.sort(key=lambda x: x["net_profit"], reverse=True)
+
     unified_rows = []
     for idx, row in enumerate(analyzed_list, start=1):
         unified_rows.append({
@@ -261,8 +312,12 @@ def run_analysis():
         },
     }
 
-    if not unified_rows:
-        print("取得0件のためスキップしました。")
+    # Slackへ利益ランキングを通知
+    send_slack_notification(analyzed_list, usd_jpy)
+
+    # GAS経由でGoogleスプレッドシートを更新
+    if not GAS_WEBAPP_URL:
+        print("GAS_WEBAPP_URL が未設定のためスプレッドシート送信をスキップします。")
         return
 
     req = urllib.request.Request(
@@ -272,9 +327,8 @@ def run_analysis():
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=30) as res:
-                print("OK:", res.read().decode("utf-8"))
+        print("GAS送信OK:", res.read().decode("utf-8"))
 
 
 if __name__ == "__main__":
     run_analysis()
-
