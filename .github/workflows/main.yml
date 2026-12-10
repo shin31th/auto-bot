@@ -1,32 +1,40 @@
-name: 3-Site Job Patrol Bot
+name: Run Scraper Bot
 
 on:
   schedule:
-    - cron: '17 */3 * * *'
-  workflow_dispatch:
+    - cron: '0 * * * *' # 毎時0分に自動実行
+  workflow_dispatch: # 手動実行ボタンを有効化
+
+permissions:
+  contents: write # データベース(jobs.db)をGitHubに保存するための権限
 
 jobs:
-  patrol:
+  build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-      - name: Install Playwright and Chromium
+          python-version: '3.10'
+
+      - name: Install dependencies
         run: |
-          pip install playwright
-          playwright install chromium
-      - name: Run job patrol script
+          python -m pip install --upgrade pip
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+
+      - name: Run bot script
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python cloud_bot.py
-      - name: Save notified history
+
+      - name: Commit and push database
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@https://github.com"
-          git add jobs.db || true
-          git diff --staged --quiet || git commit -m "chore: update jobs database"
-          git push || true
+          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.name "github-actions[bot]"
+          git add jobs.db
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update jobs.db" && git push)
