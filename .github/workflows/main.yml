@@ -1,16 +1,16 @@
 name: Run Scraper Bot
 
 on:
+  workflow_dispatch:
   schedule:
-    - cron: '0 * * * *' # 毎時0分に自動実行
-  workflow_dispatch: # 手動実行ボタンを有効化
-
-permissions:
-  contents: write # データベース(jobs.db)をGitHubに保存するための権限
+    # 毎時0分に自動実行（不要な場合はこの3行を削除してください）
+    - cron: '0 * * * *'
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -19,18 +19,20 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install playwright
+          playwright install chromium
 
       - name: Run bot script
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python cloud_bot.py
+        run: |
+          python cloud_bot.py
 
       - name: Commit and push database
         run: |
