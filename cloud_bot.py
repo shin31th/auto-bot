@@ -224,7 +224,6 @@ def fetch_target_items() -> list[dict]:
 
     print(f"合計フィルタ通過案件数: {len(all_matched)}件")
     return all_matched
-
 def get_available_flash_models():
     host = "generativelanguage." + "googleapis.com"
     list_url = f"https://{host}/v1beta/models?key={GEMINI_API_KEY}"
@@ -315,3 +314,57 @@ def send_slack_notification(message):
         with urllib.request.urlopen(req) as res:
             print("Slack通知成功:", res.status)
     except Exception as e:
+        print("Slack通知エラー:", e)
+
+def main():
+    conn = init_db()
+    cursor = conn.cursor()
+    items = fetch_target_items()
+
+    for item in items:
+        site = item["site"]
+        item_id = item["item_id"]
+        title = item["title"]
+        price = item["price"]
+        url = item["url"]
+
+        cursor.execute("SELECT price FROM items WHERE item_id = ?", (item_id,))
+        row = cursor.fetchone()
+
+        if row is None:
+            print(f"新規検知 [{site}]: {title}")
+            proposal = generate_proposal(site, title, price)
+            msg = (
+                f"🆕 *新着案件を検知しました！（{site}）*\n"
+                f"*案件名:* {title}\n"
+                f"*予算:* {price}\n"
+                f"*URL:* {url}\n\n"
+                f"🤖 *Gemini 応募文・実装案:*\n{proposal}"
+            )
+            send_slack_notification(msg)
+
+            cursor.execute(
+                "INSERT INTO items (item_id, title, price, url) VALUES (?, ?, ?, ?)",
+                (item_id, title, price, url)
+            )
+            conn.commit()
+        elif row[0] != price:
+            print(f"価格変更検知 [{site}]: {title} ({row[0]} -> {price})")
+            msg = (
+                f"💰 *案件の予算変更を検知しました！（{site}）*\n"
+                f"*案件名:* {title}\n"
+                f"*旧予算:* {row[0]} → *新予算:* {price}\n"
+                f"*URL:* {url}"
+            )
+            send_slack_notification(msg)
+
+            cursor.execute(
+                "UPDATE items SET price = ?, updated_at = CURRENT_TIMESTAMP WHERE item_id = ?",
+                (price, item_id)
+            )
+            conn.commit()
+
+    conn.close()
+
+if __name__ == "__main__":
+    main()
