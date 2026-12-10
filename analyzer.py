@@ -1,23 +1,21 @@
 import os
 import re
+import html
 import json
 import time
-import base64
 import urllib.parse
 import urllib.request
 
-# 環境変数（GitHub Secretsから自動読み込み）
+# 登録済みのSecretsのみ使用
 GAS_WEBAPP_URL = os.environ.get("GAS_WEBAPP_URL", "").strip()
-SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
-EBAY_CLIENT_ID = os.environ.get("EBAY_CLIENT_ID", "").strip()
-EBAY_CLIENT_SECRET = os.environ.get("EBAY_CLIENT_SECRET", "").strip()
+SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL", "").strip() or os.environ.get("SLACK_URL", "").strip()
 
 TARGET_ITEMS = [
     {"name": "MG 1/100 サザビー Ver.Ka", "query": "MG 1/100 サザビー Ver.Ka", "ebay_query": "MG 1/100 Sazabi Ver.Ka", "weight_g": 1800},
     {"name": "RG 1/144 ジオング", "query": "RG 1/144 ジオング", "ebay_query": "RG 1/144 Zeong", "weight_g": 850},
     {"name": "HGUC 1/144 ナイチンゲール", "query": "HGUC 1/144 ナイチンゲール", "ebay_query": "HGUC 1/144 Nightingale", "weight_g": 1600},
     {"name": "RG 1/144 Hi-νガンダム", "query": "RG 1/144 Hi-νガンダム", "ebay_query": "RG 1/144 Hi-Nu Gundam", "weight_g": 800},
-    {"name": "PG UNLEASHED 1/60 RX-78-2 ガンダム", "query": "PG UNLEASHED 1/60 ガンダム", "ebay_query": "PG UNLEASHED 1/60 RX-78-2 Gundam", "weight_g": 3200},
+    {"name": "PG UNLEASHED 1/60 RX-78-2 ガンダム", "query": "PG UNLEASHED 1/60 RX-78-2 ガンダム", "ebay_query": "PG UNLEASHED 1/60 RX-78-2 Gundam", "weight_g": 3200},
 ]
 
 HEADERS = {
@@ -25,6 +23,10 @@ HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
     "Accept-Language": "ja,en-US;q=0.9,en;q=0.8",
 }
+
+def strip_html(raw_html):
+    no_script = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw_html, flags=re.DOTALL | re.IGNORECASE)
+    return html.unescape(re.sub(r"<[^>]+>", " ", no_script))
 
 def get_usd_jpy_rate():
     api_url = "https://" + "api.frankfurter." + "app/latest?from=USD&to=JPY"
@@ -36,107 +38,76 @@ def get_usd_jpy_rate():
             print(f"[INFO] 現在の為替レート: 1 USD = {rate} JPY")
             return rate
     except Exception as e:
-        print(f"[WARN] 為替API取得エラー（155.0円を使用）: {e}")
-        return 155.0
+        print(f"[WARN] 為替API取得エラー（160.0円を使用）: {e}")
+        return 160.0
 
-def fetch_rakuten_lowest_price(keyword):
-    """楽天検索ページの生HTML/JSONデータから商品価格を直接抽出"""
+def fetch_domestic_lowest_price(keyword):
+    """海外IP制限がない駿河屋公開検索から国内通販の最安値（円）を取得"""
     encoded_kw = urllib.parse.quote(keyword)
-    base_url = "https://" + "search.rakuten." + "co.jp/search/mall/" + encoded_kw + "/?s=2&used=0"
+    surugaya_url = "https://" + "www.suruga-ya." + "jp/search?category=&search_word=" + encoded_kw + "&inStock=On"
+    rakuten_link = "https://" + "search.rakuten." + "co.jp/search/mall/" + encoded_kw + "/?s=2&used=0"
     try:
-        req = urllib.request.Request(base_url, headers=HEADERS)
+        req = urllib.request.Request(surugaya_url, headers=HEADERS)
         with urllib.request.urlopen(req, timeout=15) as res:
             raw_html = res.read().decode("utf-8", errors="ignore")
-
+        plain = strip_html(raw_html)
         prices = []
-        # 1. 楽天の埋め込みJSON（itemPrice / price）から抽出
-        for m in re.finditer(r'"(?:itemPrice|price)"\s*:\s*"?(\d{4,6})"?', raw_html):
-            val = int(m.group(1))
-            if 2500 <= val <= 150000:
+        # 駿河屋の価格表記（￥12,345 または 12,345円）から本体価格帯を抽出
+        for m in re.finditer(r"[￥¥]\s*(\d{1,3}(?:,\d{3})+)|(\d{1,3}(?:,\d{3})+)\s*円", plain):
+            num_str = m.group(1) or m.group(2)
+            val = int(num_str.replace(",", ""))
+            if 3000 <= val <= 150000:
                 prices.append(val)
-
-        # 2. テキスト上の「〇,〇〇〇円」表記からも抽出
-        if not prices:
-            for m in re.finditer(r'(\d{1,3}(?:,\d{3})+)\s*円', raw_html):
-                val = int(m.group(1).replace(",", ""))
-                if 2500 <= val <= 150000:
-                    prices.append(val)
-
         if prices:
-            return min(prices), base_url
-        print(f"[WARN] 楽天価格0件 ({keyword}) / HTML長: {len(raw_html)}")
-        return 0, base_url
+            return min(prices), surugaya_url
+        print(f"[WARN] 国内価格ヒット0件 ({keyword})")
+        return 0, rakuten_link
     except Exception as e:
-        print(f"[ERROR] 楽天取得失敗 ({keyword}): {e}")
-        return 0, base_url
+        print(f"[ERROR] 国内価格取得失敗 ({keyword}): {e}")
+        return 0, rakuten_link
 
-def get_ebay_oauth_token():
-    """GitHub SecretsのeBay認証情報で公式APIトークンを取得"""
-    if not EBAY_CLIENT_ID or not EBAY_CLIENT_SECRET:
-        print("[ERROR] EBAY_CLIENT_ID または EBAY_CLIENT_SECRET が空です")
-        return None
-    token_url = "https://" + "api.ebay." + "com/identity/v1/oauth2/token"
-    creds = base64.b64encode(f"{EBAY_CLIENT_ID}:{EBAY_CLIENT_SECRET}".encode()).decode()
-    headers = {
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Authorization": f"Basic {creds}",
-    }
-    scope_url = "https://" + "api.ebay." + "com/oauth/api_scope"
-    body = "grant_type=client_credentials&scope=" + urllib.parse.quote(scope_url)
+
+def fetch_ebay_avg_price(ebay_query):
+    """APIキー不要・海外IP制限回避でeBayのUSD相場を取得（公開RSS＋公開検索インデックス）"""
+    encoded_q = urllib.parse.quote(ebay_query)
+    ebay_page_url = "https://" + "www.ebay." + "com/sch/i.html?_nkw=" + encoded_q + "&LH_BIN=1&LH_ItemCondition=1000"
+    rss_url = ebay_page_url + "&_rss=1"
+    prices = []
+
+    # 1. eBay公式公開RSSフィードからUSD価格を取得
     try:
-        req = urllib.request.Request(token_url, data=body.encode("utf-8"), headers=headers, method="POST")
+        req = urllib.request.Request(rss_url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(req, timeout=15) as res:
-            data = json.loads(res.read().decode("utf-8"))
-            token = data.get("access_token")
-            if token:
-                print("[INFO] eBay公式APIトークン取得成功")
-            return token
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="ignore")
-        print(f"[ERROR] eBayトークンHTTPエラー {e.code}: {err_body[:150]}")
-        return None
+            xml_text = res.read().decode("utf-8", errors="ignore")
+        for m in re.finditer(r"\$\s*(\d{2,4}(?:\.\d{2})?)", xml_text):
+            val = float(m.group(1))
+            if 30.0 <= val <= 1500.0:
+                prices.append(val)
     except Exception as e:
-        print(f"[ERROR] eBayトークン取得失敗: {e}")
-        return None
+        print(f"[WARN] eBay RSSスキップ ({ebay_query}): {e}")
 
-def fetch_ebay_avg_price(ebay_query, token):
-    """eBay公式Browse APIから新品平均相場（USD）を取得"""
-    search_page_url = "https://" + "www.ebay." + "com/sch/i.html?_nkw=" + urllib.parse.quote(ebay_query) + "&LH_BIN=1&LH_ItemCondition=1000"
-    if not token:
-        return 0.0, search_page_url
+    # 2. RSSが空の場合は公開検索エンジン（DuckDuckGo HTML）経由でeBay出品価格を抽出
+    if not prices:
+        ddg_url = "https://" + "html.duckduckgo." + "com/html/?q=" + urllib.parse.quote("site:https://ebay.com " + ebay_query)
+        try:
+            req = urllib.request.Request(ddg_url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=15) as res:
+                ddg_html = res.read().decode("utf-8", errors="ignore")
+            plain = strip_html(ddg_html)
+            for m in re.finditer(r"\$\s*(\d{2,4}(?:\.\d{2})?)", plain):
+                val = float(m.group(1))
+                if 30.0 <= val <= 1500.0:
+                    prices.append(val)
+        except Exception as e:
+            print(f"[ERROR] eBay検索インデックス取得失敗 ({ebay_query}): {e}")
 
-    api_url = (
-        "https://" + "api.ebay." + "com/buy/browse/v1/item_summary/search?q="
-        + urllib.parse.quote(ebay_query)
-        + "&limit=10&filter=conditions%3A%7BNEW%7D"
-    )
-    headers = {
-        "Authorization": f"Bearer {token}",
-        "X-EBAY-C-MARKETPLACE-ID": "EBAY_US",
-        "Accept": "application/json",
-    }
-    try:
-        req = urllib.request.Request(api_url, headers=headers)
-        with urllib.request.urlopen(req, timeout=15) as res:
-            data = json.loads(res.read().decode("utf-8"))
-            items = data.get("itemSummaries", [])
-            usd_prices = []
-            for it in items:
-                p = it.get("price", {})
-                if p.get("currency") == "USD":
-                    val = float(p.get("value", 0))
-                    if val >= 20.0:
-                        usd_prices.append(val)
-            if usd_prices:
-                avg_usd = round(sum(usd_prices) / len(usd_prices), 2)
-                return avg_usd, search_page_url
-            print(f"[WARN] eBay API該当商品0件 ({ebay_query})")
-    except urllib.error.HTTPError as e:
-        err_body = e.read().decode("utf-8", errors="ignore")
-        print(f"[ERROR] eBay API HTTPエラー {e.code} ({ebay_query}): {err_body[:150]}")
-    except Exception as e:
-        print(f"[ERROR] eBay API検索失敗 ({ebay_query}): {e}")
-    return 0.0, search_page_url
+    if prices:
+        # 上位10件の平均相場を算出
+        sample = sorted(prices)[:10]
+        avg_usd = round(sum(sample) / len(sample), 2)
+        return avg_usd, ebay_page_url
+
+    return 0.0, ebay_page_url
 
 def estimate_shipping_jpy(weight_g):
     if weight_g <= 1000:
@@ -148,6 +119,7 @@ def estimate_shipping_jpy(weight_g):
 
 def send_slack_notification(results, usd_jpy):
     if not SLACK_WEBHOOK_URL:
+        print("[WARN] SLACK_WEBHOOK_URL 未設定")
         return
     profitable = [r for r in results if r["profit_jpy"] > 0]
     lines = [f"*【国内EC × eBay 自動相場・利益分析レポート】*（為替: 1ドル = {usd_jpy}円）"]
@@ -160,7 +132,7 @@ def send_slack_notification(results, usd_jpy):
         mark = "💰" if r["profit_jpy"] > 0 else "▫️"
         lines.append(
             f"{mark} *{r['name']}*\n"
-            f"　国内最安(楽天): `{r['domestic_jpy']:,}円` ｜ eBay平均: `${r['ebay_usd']}` (`{r['ebay_jpy']:,}円`)\n"
+            f"　国内最安: `{r['domestic_jpy']:,}円` ｜ eBay平均: `${r['ebay_usd']}` (`{r['ebay_jpy']:,}円`)\n"
             f"　見込利益: *{r['profit_jpy']:+,}円*（利益率: *{r['profit_rate']}%*）"
         )
 
@@ -174,6 +146,7 @@ def send_slack_notification(results, usd_jpy):
 
 def post_to_gas_dashboard(results, usd_jpy):
     if not GAS_WEBAPP_URL:
+        print("[WARN] GAS_WEBAPP_URL 未設定")
         return
     payload = json.dumps({
         "usd_jpy": usd_jpy,
@@ -190,12 +163,11 @@ def post_to_gas_dashboard(results, usd_jpy):
 def main():
     print("=== 国内EC × eBay 自動利益分析バッチ開始 ===")
     usd_jpy = get_usd_jpy_rate()
-    ebay_token = get_ebay_oauth_token()
     results = []
 
     for item in TARGET_ITEMS:
-        dom_jpy, dom_url = fetch_rakuten_lowest_price(item["query"])
-        ebay_usd, ebay_url = fetch_ebay_avg_price(item["ebay_query"], ebay_token)
+        dom_jpy, dom_url = fetch_domestic_lowest_price(item["query"])
+        ebay_usd, ebay_url = fetch_ebay_avg_price(item["ebay_query"])
         ebay_jpy = int(ebay_usd * usd_jpy)
         shipping_jpy = estimate_shipping_jpy(item["weight_g"])
         fee_jpy = int(ebay_jpy * 0.15)
@@ -221,7 +193,7 @@ def main():
             "amazon_url": amazon_url,
             "ebay_url": ebay_url,
         })
-        print(f"[RESULT] {item['name']} -> 楽天:{dom_jpy}円 / eBay:${ebay_usd} / 利益:{profit_jpy}円 ({profit_rate}%)")
+        print(f"[RESULT] {item['name']} -> 国内:{dom_jpy}円 / eBay:${ebay_usd} / 利益:{profit_jpy}円 ({profit_rate}%)")
         time.sleep(1.5)
 
     results.sort(key=lambda x: x["profit_jpy"], reverse=True)
@@ -231,4 +203,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
