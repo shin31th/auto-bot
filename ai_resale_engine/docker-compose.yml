@@ -1,0 +1,10 @@
+services:
+  resale-ai-engine:
+    build: .
+    container_name: gunpla-numba-engine
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - .:/app
+    ports:
+      - "8501:8501"
