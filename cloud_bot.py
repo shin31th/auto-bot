@@ -1,12 +1,13 @@
 import json
 import os
+import random
 import re
 import sqlite3
 import urllib.parse
 import urllib.request
 from playwright.sync_api import sync_playwright
 
-SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL")
+SLACK_WEBHOOK_URL = os.environ.get("SLACK_WEBHOOK_URL") or os.environ.get("SLACK_URL")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
 DB_PATH = "jobs.db"
 
@@ -72,7 +73,7 @@ def scrape_crowdworks(page) -> list[dict]:
 
     try:
         page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(3000)
+        page.wait_for_timeout(random.randint(3000, 5000))
 
         for a in page.query_selector_all("a"):
             href = a.get_attribute("href") or ""
@@ -120,7 +121,7 @@ def scrape_coconala(page) -> list[dict]:
 
     try:
         page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_timeout(3000)
+        page.wait_for_timeout(random.randint(3000, 5000))
 
         for a in page.query_selector_all("a"):
             href = a.get_attribute("href") or ""
@@ -174,6 +175,7 @@ def fetch_target_items() -> list[dict]:
             page = context.new_page()
 
             all_matched.extend(scrape_crowdworks(page))
+            page.wait_for_timeout(random.randint(3000, 6000))
             all_matched.extend(scrape_coconala(page))
 
             browser.close()
@@ -188,10 +190,9 @@ def get_available_flash_models():
         "https", host, "/v1beta/models", "", f"key={GEMINI_API_KEY}", ""
     ))
     candidates = [
-        "gemini-3.8-flash",
-        "gemini-3.5-flash-lite",
-        "gemini-3.6-flash",
-        "gemini-4-hydrogen"
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest"
     ]
     try:
         with urllib.request.urlopen(list_url) as res:
@@ -200,7 +201,7 @@ def get_available_flash_models():
                 m["name"].replace("models/", "")
                 for m in data.get("models", [])
                 if "generateContent" in m.get("supportedGenerationMethods", [])
-                and ("flash" in m["name"] or "hydrogen" in m["name"])
+                and "flash" in m["name"]
             ]
             if available:
                 ordered = [c for c in candidates if c in available]
@@ -273,64 +274,46 @@ def send_slack_notification(message):
         headers={"Content-Type": "application/json"},
         method="POST"
     )
-
     try:
-        with urllib.request.urlopen(req) as res:
-            print("Slack通知成功:", res.status)
+        with urllib.request.urlopen(req, timeout=15) as res:
+            print(f"Slack通知完了: {res.status}")
     except Exception as e:
-        print("Slack通知エラー:", e)
+        print(f"Slack通知エラー: {e}")
 
 
 def main():
     conn = init_db()
     cursor = conn.cursor()
     items = fetch_target_items()
+    new_count = 0
 
     for item in items:
-        site = item["site"]
-        item_id = item["item_id"]
-        title = item["title"]
-        price = item["price"]
-        url = item["url"]
+        cursor.execute("SELECT 1 FROM items WHERE item_id = ?", (item["item_id"],))
+        if cursor.fetchone():
+            continue
 
-        cursor.execute("SELECT price FROM items WHERE item_id = ?", (item_id,))
-        row = cursor.fetchone()
+        proposal = generate_proposal(item["site"], item["title"], item["price"])
+        message = (
+            f"【新着案件検知：{item['site']}】\n"
+            f"■ 案件名：{item['title']}\n"
+            f"■ 予算：{item['price']}\n"
+            f"■ URL：{item['url']}\n\n"
+            f"--- AI応募文＆実装案 ---\n{proposal}"
+        )
+        send_slack_notification(message)
 
-        if row is None:
-            print(f"新規検知 [{site}]: {title}")
-            proposal = generate_proposal(site, title, price)
-            msg = (
-                f"🆕 *新着案件を検知しました！（{site}）*\n"
-                f"*案件名:* {title}\n"
-                f"*予算:* {price}\n"
-                f"*URL:* {url}\n\n"
-                f"🤖 *Gemini 応募文・実装案:*\n{proposal}"
-            )
-            send_slack_notification(msg)
-
-            cursor.execute(
-                "INSERT INTO items (item_id, title, price, url) VALUES (?, ?, ?, ?)",
-                (item_id, title, price, url)
-            )
-            conn.commit()
-        elif row[0] != price:
-            print(f"価格変更検知 [{site}]: {title} ({row[0]} -> {price})")
-            msg = (
-                f"💰 *案件の予算変更を検知しました！（{site}）*\n"
-                f"*案件名:* {title}\n"
-                f"*旧予算:* {row[0]} → *新予算:* {price}\n"
-                f"*URL:* {url}"
-            )
-            send_slack_notification(msg)
-
-            cursor.execute(
-                "UPDATE items SET price = ?, updated_at = CURRENT_TIMESTAMP WHERE item_id = ?",
-                (price, item_id)
-            )
-            conn.commit()
+        cursor.execute(
+            "INSERT INTO items (item_id, title, price, url) VALUES (?, ?, ?, ?)",
+            (item["item_id"], item["title"], item["price"], item["url"])
+        )
+        conn.commit()
+        new_count += 1
+        random.uniform(2, 4)
 
     conn.close()
+    print(f"新規通知件数: {new_count}件")
 
 
 if __name__ == "__main__":
     main()
+
